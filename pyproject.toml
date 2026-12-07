@@ -12,7 +12,7 @@ requires-python = ">=3.15.2"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-  "cryptography>=45,<51",
+  "cryptography>=45,<52",
   # CAA lookups for certificate preflight. The stdlib resolver only answers
   # A/AAAA, and a CAA record that forbids our CA is otherwise invisible until
   # the CA refuses the order.
