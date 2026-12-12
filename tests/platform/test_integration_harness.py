@@ -234,16 +234,26 @@ def test_the_harness_release_renders_and_is_content_addressed(tmp_path):
         "nginx/sites-enabled/blitzecdn-default.conf",
         "nginx/sites-enabled/site-one-test.conf",
         "nginx/sites-enabled/site-two-test.conf",
+        "nginx/sites-enabled/ws-direct-test.conf",
+        "nginx/sites-enabled/ws-hop-test.conf",
     }
     assert all(target.startswith(candidate) for target in bundle.links.values())
     assert "njs/under-attack.js" in bundle.files
 
-    origin = re.search(r"python -m http\.server (\d+)", _commands())
-    assert origin, "the harness has no HTTP origin"
+    commands = _commands()
+    http_origin = re.search(r"python -m http\.server (\d+)", commands)
+    websocket_origin = re.search(r"python /probe\.py origin --port (\d+)", commands)
+    assert http_origin and websocket_origin, "the harness needs both origins"
+    ports = {
+        "blitzecdn-http3-origin": http_origin[1],
+        "blitzecdn-websocket-origin": websocket_origin[1],
+    }
+    shared = bundle.files["nginx/conf.d/blitzecdn-http.conf"].decode()
     for site in released["blitzecdn_nginx_sites"]:
         rendered = bundle.files[f"nginx/sites-available/{site['name']}.conf"].decode()
-        upstreams = rendered_upstreams(rendered)
-        assert f"http://{site['origin_host']}:{origin[1]}" in upstreams, (
+        upstreams = rendered_upstreams(f"{shared}\n{rendered}", within=rendered)
+        host = site["origin_host"]
+        assert f"http://{host}:{ports[host]}" in upstreams, (
             "the rendered upstream does not reach the harness origin's port"
         )
 

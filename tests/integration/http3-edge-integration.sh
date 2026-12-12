@@ -223,7 +223,7 @@ docker run -d --name "${websocket_origin}" --network "${network}" \
   --network-alias blitzecdn-websocket-origin \
   --mount "type=bind,source=${workdir},target=/harness,readonly" \
   --mount "type=bind,source=${project_dir}/tests/integration/websocket_probe.py,target=/probe.py,readonly" \
-  -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine python /probe.py origin >/dev/null
+  -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine python /probe.py origin --port 80 >/dev/null
 
 say "Starting a clean Ubuntu 26.04 edge host"
 # Anonymous volumes for /var/lib/docker and /var/lib/containerd: the nested
