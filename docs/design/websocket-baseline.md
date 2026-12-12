@@ -47,8 +47,7 @@ scope. Changes take effect when the next release is deployed.
   the site's SSL mode and listener. Flexible mode on 443 uses HTTP at the
   origin. The `full_strict` origin route enables certificate verification,
   uses the system trust bundle and sets the upstream server name from the
-  site's origin settings. Verified upstream WebSocket TLS still requires a
-  runtime test. See [Origin connections](origin-connections.md).
+  site's origin settings. See [Origin connections](origin-connections.md).
 - The handshake goes through the route's HTTP controls before tunneling.
   After the `101`, Nginx forwards frames as bytes. The origin remains
   responsible for authenticating the application session, validating
@@ -84,6 +83,12 @@ hostname attribution. Policy checks exercise idle closure at the direct and
 origin-hop routes, ordinary HTTP responses that take longer than the WebSocket
 timeout, and HTTP 403 when a site disables upgrades.
 
+Full Strict coverage exercises TLS from the edge to the WebSocket origin on
+both routes. The origin requires the configured SNI name and serves an
+intermediate signed by the test root in the edge image's system trust store.
+Wrong certificate names, untrusted certificates, and omitted intermediates
+produce HTTP 502 and certificate-specific errors on each route.
+
 For troubleshooting, compare the status returned by the edge and origin for
 the same URL and headers. A successful upgrade returns `101`. For a
 connection that opens and then drops near the read timeout, check the
@@ -100,9 +105,8 @@ remaining work for production support.
 Production acceptance still requires:
 
 - Legacy release upgrade and rollback validation on a staged deployment.
-- Verified upstream TLS and negative certificate cases, IPv6, malformed
-  handshakes, pinned origin connections and reconnection with multiple
-  origins and chained proxies.
+- IPv6, malformed handshakes, pinned origin connections, and reconnection with
+  multiple origins and chained proxies.
 - Tenant and edge resource budgets, abuse controls, slow-peer and idle
   cleanup, and a bounded drain policy exercised during reload and rollback.
 - Directional accounting and observable outcomes with bounded cardinality,

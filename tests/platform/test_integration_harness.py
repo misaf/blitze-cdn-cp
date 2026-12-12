@@ -155,7 +155,9 @@ def test_the_edge_image_is_built_with_the_modules_the_capabilities_declare():
         "installed capabilities"
     )
 
-    build = re.search(r'docker build (.+?)--tag "\$\{EDGE_TAG\}"', commands, re.DOTALL)
+    build = re.search(
+        r'docker build (.+?)--tag "\$\{EDGE_TAG_BASE\}"', commands, re.DOTALL
+    )
     assert build, "the harness no longer builds the edge image"
     assert "${module_args[@]}" in build.group(1), (
         "the edge image is built without the resolved module arguments, so it "
@@ -237,6 +239,8 @@ def test_the_harness_release_renders_and_is_content_addressed(tmp_path):
         "nginx/sites-enabled/ws-disabled-test.conf",
         "nginx/sites-enabled/ws-direct-test.conf",
         "nginx/sites-enabled/ws-hop-test.conf",
+        "nginx/sites-enabled/ws-strict-direct-test.conf",
+        "nginx/sites-enabled/ws-strict-hop-test.conf",
     }
     assert all(target.startswith(candidate) for target in bundle.links.values())
     assert "njs/under-attack.js" in bundle.files

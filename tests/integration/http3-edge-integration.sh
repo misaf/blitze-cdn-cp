@@ -28,6 +28,7 @@ readonly CLIENT_IMAGE='ghcr.io/macbre/curl-http3@sha256:69405c4626512bb553ee426e
 readonly MMDB_COMMIT=7e629ca2b7c21ea4f414510caed564c42e2a8d93
 readonly MMDB_SHA256=b37601903448683d241af52893c8cbf0fed461e0cdebe0bfaca01891fdeb6db9
 readonly EDGE_TAG=blitzecdn-edge:integration
+readonly EDGE_TAG_BASE=blitzecdn-edge:integration-base
 readonly EDGE_TAG_NEXT=blitzecdn-edge:integration-next
 readonly EDGE_TAG_BROKEN=blitzecdn-edge:integration-broken
 # Where the `blitzecdn_geoip` role reads its database: the runtime contract's
@@ -178,16 +179,26 @@ ROLES_PATH=${roles_path//"${project_dir}"//workspace}
 readonly ROLES_PATH
 
 say "Building the BlitzeCDN edge image"
-docker build "${module_args[@]}" --tag "${EDGE_TAG}" \
+docker build "${module_args[@]}" --tag "${EDGE_TAG_BASE}" \
   "${project_dir}/src/blitzecdn/assets/docker/edge"
+
+# Add a disposable origin CA to the image's ordinary system trust store.
+# Only the public root goes into the build context. The origin serves the
+# intermediate so Nginx has to build and verify the chain it receives.
+uv run --project "${project_dir}" --no-sync python \
+  "${project_dir}/tests/integration/websocket_certificates.py" \
+  "${workdir}/origin-tls" "${workdir}/edge-trust"
+printf 'FROM %s\nCOPY origin-root.crt /usr/local/share/ca-certificates/\nRUN update-ca-certificates\n' \
+  "${EDGE_TAG_BASE}" > "${workdir}/edge-trust/Dockerfile"
+docker build --tag "${EDGE_TAG}" "${workdir}/edge-trust"
 
 # The image an upgrade moves to: one label on top, so new bytes with the same
 # Nginx. blitzecdn_edge_stack pins a digest, so a mere retag would recreate
 # nothing.
 say "Building the image the upgrade moves to"
 printf 'FROM %s\nLABEL org.opencontainers.image.revision=integration-next\n' \
-  "${EDGE_TAG}" > "${workdir}/Dockerfile.next"
-docker build --tag "${EDGE_TAG_NEXT}" --file "${workdir}/Dockerfile.next" "${workdir}"
+  "${EDGE_TAG}" > "${workdir}/edge-trust/Dockerfile.next"
+docker build --tag "${EDGE_TAG_NEXT}" --file "${workdir}/edge-trust/Dockerfile.next" "${workdir}/edge-trust"
 
 # One that cannot serve: a file the release's configuration includes from the
 # image is broken, which the configuration test must catch before the running
@@ -195,8 +206,8 @@ docker build --tag "${EDGE_TAG_NEXT}" --file "${workdir}/Dockerfile.next" "${wor
 # loads: the container runs the release's own.
 say "Building a deliberately broken edge image"
 printf 'FROM %s\nRUN printf "this is not nginx configuration\\n" > /etc/nginx/mime.types\n' \
-  "${EDGE_TAG}" > "${workdir}/Dockerfile.broken"
-docker build --tag "${EDGE_TAG_BROKEN}" --file "${workdir}/Dockerfile.broken" "${workdir}"
+  "${EDGE_TAG}" > "${workdir}/edge-trust/Dockerfile.broken"
+docker build --tag "${EDGE_TAG_BROKEN}" --file "${workdir}/edge-trust/Dockerfile.broken" "${workdir}/edge-trust"
 
 say "Exporting the images for the edge host's own engine"
 docker save "${EDGE_TAG}" "${EDGE_TAG_NEXT}" "${EDGE_TAG_BROKEN}" -o "${workdir}/edge-images.tar"
@@ -223,7 +234,8 @@ docker run -d --name "${websocket_origin}" --network "${network}" \
   --network-alias blitzecdn-websocket-origin \
   --mount "type=bind,source=${workdir},target=/harness,readonly" \
   --mount "type=bind,source=${project_dir}/tests/integration/websocket_probe.py,target=/probe.py,readonly" \
-  -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine python /probe.py origin --port 80 >/dev/null
+  -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine \
+  python /probe.py origin --port 80 --tls-dir /harness/origin-tls >/dev/null
 
 say "Starting a clean Ubuntu 26.04 edge host"
 # Anonymous volumes for /var/lib/docker and /var/lib/containerd: the nested
@@ -260,7 +272,7 @@ in_edge 'ansible-galaxy collection install -r /workspace/src/blitzecdn/assets/an
 # Placed by hand under the capability data directory, since this runner has no
 # MaxMind credentials; that is also the air-gapped path.
 in_edge "install -d -m 0755 ${GEOIP_DIR} && curl -fsSL --proto '=https' --tlsv1.2 'https://raw.githubusercontent.com/maxmind/MaxMind-DB/${MMDB_COMMIT}/test-data/GeoIP2-Country-Test.mmdb' -o ${GEOIP_DB} && echo '${MMDB_SHA256}  ${GEOIP_DB}' | sha256sum -c -"
-in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
+in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-hop.test,DNS:ws-strict-direct.test,DNS:ws-strict-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
 docker cp "${edge}:/etc/blitzecdn/tls/integration.pem" "${workdir}/websocket-edge.pem"
 in_edge "openssl rand -base64 48 > /run/blitzecdn-under-attack-secret && chmod 0600 /run/blitzecdn-under-attack-secret"
 
@@ -454,6 +466,20 @@ PY
 
 say "WebSocket idle timeout and disabled handshakes preserve ordinary HTTP"
 docker exec "${websocket_origin}" python /probe.py policy "${edge_ip}"
+
+say "Full Strict verifies upstream WebSocket TLS on both origin routes"
+in_edge '! grep -q "proxy_pass http://blitzecdn_origin_hop;" /etc/blitzecdn/releases/current/nginx/sites-available/ws-strict-direct-test.conf'
+in_edge 'grep -q "proxy_pass http://blitzecdn_origin_hop;" /etc/blitzecdn/releases/current/nginx/sites-available/ws-strict-hop-test.conf'
+docker exec "${websocket_origin}" python /probe.py tls "${edge_ip}" \
+  /harness/websocket-edge.pem /harness/edge-trust/origin-root.crt
+
+# A 502 could also be a dead listener. Match the TLS failure on each route.
+for log in /var/log/nginx/domains/ws-strict-direct.test.error.log /var/log/nginx/error.log; do
+  in_edge "grep -F 'upstream SSL certificate does not match' ${log} | grep -qF '/upstream-tls/wrong-name'"
+  for reason in untrusted missing-intermediate; do
+    in_edge "grep -F 'upstream SSL certificate verify error' ${log} | grep -qF '/upstream-tls/${reason}'"
+  done
+done
 
 # --------------------------------------------------------------------------
 # Path-rule redirects

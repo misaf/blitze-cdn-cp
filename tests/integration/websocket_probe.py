@@ -6,40 +6,50 @@ import argparse
 import asyncio
 import http.client
 import ssl
-import time
+from contextlib import AsyncExitStack
 from http import HTTPStatus
+from pathlib import Path
 
 from websockets.asyncio.client import connect
+from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.http11 import Request, Response
-from websockets.sync.server import ServerConnection, serve
 
 ORIGIN = "https://application.test"
 SUBPROTOCOL = "blitzecdn-echo"
 RESPONSE = "ordinary HTTP response"
 TIMEOUT = 5
+ORIGIN_NAME = "ws-origin.test"
+TLS_CASES = {
+    443: "verified",
+    2053: "wrong-name",
+    2083: "untrusted",
+    2087: "missing-intermediate",
+}
 
 
-def ordinary_http(connection: ServerConnection, request: Request) -> Response | None:
+async def ordinary_http(
+    connection: ServerConnection, request: Request
+) -> Response | None:
     if request.headers.get("Upgrade") is not None:
         return None
     if request.path == "/slow-http":
         # A normal response can wait longer than the site's WebSocket timeout.
-        time.sleep(3)
+        await asyncio.sleep(3)
     response = connection.respond(HTTPStatus.OK, RESPONSE)
     response.headers["Cache-Control"] = "public, max-age=60"
     return response
 
 
-def echo(connection: ServerConnection) -> None:
+async def echo(connection: ServerConnection) -> None:
     assert connection.request is not None
-    connection.send(connection.request.path)
-    for message in connection:
-        connection.send(message)
+    await connection.send(connection.request.path)
+    async for message in connection:
+        await connection.send(message)
 
 
-def origin(port: int) -> None:
-    with serve(
+def listener(port: int, tls: ssl.SSLContext | None = None):
+    return serve(
         echo,
         "0.0.0.0",  # noqa: S104 - the disposable origin is on the Docker test network
         port,
@@ -49,8 +59,26 @@ def origin(port: int) -> None:
         open_timeout=TIMEOUT,
         close_timeout=TIMEOUT,
         ping_interval=None,
-    ) as server:
-        server.serve_forever()
+        ssl=tls,
+    )
+
+
+def require_sni(_socket, name: str | None, _context) -> int | None:
+    return None if name == ORIGIN_NAME else ssl.ALERT_DESCRIPTION_UNRECOGNIZED_NAME
+
+
+async def origin(port: int, certificates: Path) -> None:
+    async with AsyncExitStack() as listeners:
+        await listeners.enter_async_context(listener(port))
+        for tls_port, case in TLS_CASES.items():
+            key = "verified" if case == "missing-intermediate" else case
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(
+                certificates / f"{case}.pem", certificates / f"{key}.key"
+            )
+            tls.sni_callback = require_sni
+            await listeners.enter_async_context(listener(tls_port, tls))
+        await asyncio.Future()
 
 
 async def session(
@@ -108,12 +136,18 @@ def cached_http(address: str, host: str, path: str, expected: str | None) -> Non
 
 
 async def rejected(
-    uri: str, address: str, origin_header: str, expected: HTTPStatus
+    uri: str,
+    address: str,
+    origin_header: str,
+    expected: HTTPStatus,
+    *,
+    tls: ssl.SSLContext | None = None,
 ) -> None:
     try:
         async with connect(
             uri,
             host=address,
+            ssl=tls,
             proxy=None,
             origin=origin_header,
             subprotocols=[SUBPROTOCOL],
@@ -122,7 +156,7 @@ async def rejected(
         ):
             raise AssertionError(f"{uri}: expected HTTP {expected}, received 101")
     except InvalidStatus as error:
-        assert error.response.status_code == expected, error.response.status_code
+        assert error.response.status_code == expected, (uri, error.response.status_code)
 
 
 async def probe(address: str, certificate: str) -> None:
@@ -187,20 +221,51 @@ async def probe_policy(address: str) -> None:
     await asyncio.to_thread(cached_http, address, host, path, None)
 
 
+async def probe_tls(address: str, edge_certificate: str, origin_root: str) -> None:
+    tls = ssl.create_default_context(cafile=edge_certificate)
+    tls.set_alpn_protocols(["http/1.1"])
+    origin_tls = ssl.create_default_context(cafile=origin_root)
+    path = "/upstream-tls/verified"
+    await session(f"wss://{ORIGIN_NAME}{path}", path, tls=origin_tls)
+    for hostname, cache in (
+        ("ws-strict-direct.test", None),
+        ("ws-strict-hop.test", "BYPASS"),
+    ):
+        await session(f"wss://{hostname}{path}", path, cache, address=address, tls=tls)
+        for port, case in TLS_CASES.items():
+            if case != "verified":
+                await rejected(
+                    f"wss://{hostname}:{port}/upstream-tls/{case}",
+                    address,
+                    ORIGIN,
+                    HTTPStatus.BAD_GATEWAY,
+                    tls=tls,
+                )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     origin_command = commands.add_parser("origin")
     origin_command.add_argument("--port", type=int, default=80)
+    origin_command.add_argument("--tls-dir", required=True, type=Path)
     probe_command = commands.add_parser("probe")
     probe_command.add_argument("edge_address")
     probe_command.add_argument("certificate")
     policy_command = commands.add_parser("policy")
     policy_command.add_argument("edge_address")
+    tls_command = commands.add_parser("tls")
+    tls_command.add_argument("edge_address")
+    tls_command.add_argument("edge_certificate")
+    tls_command.add_argument("origin_root")
     args = parser.parse_args()
     if args.command == "origin":
-        origin(args.port)
+        asyncio.run(origin(args.port, args.tls_dir))
     elif args.command == "probe":
         asyncio.run(probe(args.edge_address, args.certificate))
-    else:
+    elif args.command == "policy":
         asyncio.run(probe_policy(args.edge_address))
+    else:
+        asyncio.run(
+            probe_tls(args.edge_address, args.edge_certificate, args.origin_root)
+        )
