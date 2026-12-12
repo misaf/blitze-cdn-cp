@@ -10,7 +10,7 @@ from contextlib import AsyncExitStack
 from http import HTTPStatus
 from pathlib import Path
 
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.http11 import Request, Response
@@ -243,6 +243,82 @@ async def probe_tls(address: str, edge_certificate: str, origin_root: str) -> No
                 )
 
 
+async def hold_connection(
+    connections: AsyncExitStack,
+    address: str,
+    host: str,
+    *,
+    tls: ssl.SSLContext | None = None,
+) -> ClientConnection:
+    scheme = "wss" if tls else "ws"
+    connection = await connections.enter_async_context(
+        connect(
+            f"{scheme}://{host}/capacity/socket",
+            host=address,
+            ssl=tls,
+            proxy=None,
+            origin=ORIGIN,
+            subprotocols=[SUBPROTOCOL],
+            open_timeout=TIMEOUT,
+            close_timeout=TIMEOUT,
+            ping_interval=0.25,
+        )
+    )
+    assert await asyncio.wait_for(connection.recv(), TIMEOUT) == "/capacity/socket"
+    return connection
+
+
+async def probe_limits(address: str, certificate: str) -> None:
+    direct, alias, hopped = "ws-direct.test", "ws-direct-alias.test", "ws-hop.test"
+    tls = ssl.create_default_context(cafile=certificate)
+    tls.set_alpn_protocols(["http/1.1"])
+    async with AsyncExitStack() as connections:
+        first = await hold_connection(connections, address, direct)
+        await hold_connection(connections, address, alias, tls=tls)
+        await rejected(
+            f"ws://{direct}/capacity/site-limit",
+            address,
+            ORIGIN,
+            HTTPStatus.TOO_MANY_REQUESTS,
+        )
+        # Another site's origin hop still has room and consumes one edge slot.
+        await hold_connection(connections, address, hopped)
+        await rejected(
+            f"ws://{hopped}/capacity/edge-limit",
+            address,
+            ORIGIN,
+            HTTPStatus.TOO_MANY_REQUESTS,
+        )
+        await asyncio.to_thread(cached_http, address, direct, "/capacity/http", None)
+        await asyncio.to_thread(cached_http, address, hopped, "/capacity/http", "MISS")
+        await first.close()
+        await hold_connection(connections, address, hopped)
+
+    # Origin-rejected handshakes leave no long-lived socket. A burst can still
+    # hit the handshake budget as the tests verify in the edge error log.
+    for attempt in range(32):
+        try:
+            async with connect(
+                f"ws://{hopped}/capacity/handshake-rate",
+                host=address,
+                proxy=None,
+                origin="https://foreign.test",
+                subprotocols=[SUBPROTOCOL],
+                additional_headers={"X-Forwarded-For": f"198.51.100.{attempt + 1}"},
+                open_timeout=TIMEOUT,
+                close_timeout=TIMEOUT,
+            ):
+                raise AssertionError("the origin accepted a foreign Origin")
+        except InvalidStatus as error:
+            if error.response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+                break
+            assert error.response.status_code == HTTPStatus.FORBIDDEN
+    else:
+        raise AssertionError("no handshake was rate-limited")
+    async with AsyncExitStack() as connections:
+        await hold_connection(connections, address, "ws-strict-direct.test")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -258,6 +334,9 @@ if __name__ == "__main__":
     tls_command.add_argument("edge_address")
     tls_command.add_argument("edge_certificate")
     tls_command.add_argument("origin_root")
+    limits_command = commands.add_parser("limits")
+    limits_command.add_argument("edge_address")
+    limits_command.add_argument("certificate")
     args = parser.parse_args()
     if args.command == "origin":
         asyncio.run(origin(args.port, args.tls_dir))
@@ -265,7 +344,9 @@ if __name__ == "__main__":
         asyncio.run(probe(args.edge_address, args.certificate))
     elif args.command == "policy":
         asyncio.run(probe_policy(args.edge_address))
-    else:
+    elif args.command == "tls":
         asyncio.run(
             probe_tls(args.edge_address, args.edge_certificate, args.origin_root)
         )
+    else:
+        asyncio.run(probe_limits(args.edge_address, args.certificate))

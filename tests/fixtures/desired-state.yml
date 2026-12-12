@@ -86,4 +86,7 @@ blitzecdn_nginx_sites:
     server_names:
       - static.example.com
     origin_host: 192.0.2.10
-blitzecdn_release_digest: 2bb40176cb42aa2e11f5168f5d316debd8f672c922098a2d9d2f8694c0036762
+blitzecdn_websocket_edge_max_connections: 1024
+blitzecdn_websocket_handshakes_per_minute: 600
+blitzecdn_websocket_site_max_connections: 256
+blitzecdn_release_digest: bcd335d17141e4c4444049559af0a67ebd6a7717308f2ea252131b825d1d0a6a

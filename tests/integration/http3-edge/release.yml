@@ -15,6 +15,10 @@
 # repository produces rather than whatever the registry currently publishes.
 blitzecdn_edge_image: blitzecdn-edge:integration
 blitzecdn_nginx_allow_empty_sites: false
+# Exercise native edge and site sharing with a few sockets.
+blitzecdn_websocket_edge_max_connections: 3
+blitzecdn_websocket_site_max_connections: 2
+blitzecdn_websocket_handshakes_per_minute: 60
 # One switch for the QUIC listener, the UDP/443 firewall rule and the deploy's
 # own listener check.
 blitzecdn_edge_http3_enabled: true
@@ -98,7 +102,7 @@ blitzecdn_nginx_sites:
       ip_country: true
   - &websocket_site
     name: ws-direct-test
-    server_names: [ws-direct.test]
+    server_names: [ws-direct.test, ws-direct-alias.test]
     origin_host: blitzecdn-websocket-origin
     ssl_mode: flexible
     enabled: true

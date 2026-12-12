@@ -1,0 +1,6 @@
+{% set edge_limit = blitzecdn_websocket_edge_max_connections | default(0) | int %}
+{% set site_limit = blitzecdn_websocket_site_max_connections | default(0) | int %}
+{% set handshake_rate = blitzecdn_websocket_handshakes_per_minute | default(0) | int %}
+{% if not default_server and not redirect_https and (site.websocket_enabled | default(true) | bool) and (edge_limit or site_limit or handshake_rate) %}
+    set $blitzecdn_websocket_site {{ site.name }};
+{% endif %}

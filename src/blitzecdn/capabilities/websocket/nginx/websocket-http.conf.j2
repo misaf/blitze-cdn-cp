@@ -6,3 +6,35 @@ map $http_upgrade $blitzecdn_websocket_proxy_prefix {
     default "";
     "~*(?:^|,)[[:blank:]]*websocket[[:blank:]]*(?:,|$)" alternate_;
 }
+{% set edge_limit = blitzecdn_websocket_edge_max_connections | default(0) | int %}
+{% set site_limit = blitzecdn_websocket_site_max_connections | default(0) | int %}
+{% set handshake_rate = blitzecdn_websocket_handshakes_per_minute | default(0) | int %}
+{% if edge_limit or site_limit or handshake_rate %}
+# Only visitor vhosts assign a site. Loopback and catch-all requests get an
+# empty key, so the shared zones count a WebSocket upgrade once at ingress.
+map $server_name $blitzecdn_websocket_site { default ""; }
+map $blitzecdn_websocket_proxy_prefix $blitzecdn_websocket_site_key {
+    default "";
+    alternate_ $blitzecdn_websocket_site;
+}
+{% endif %}
+{% if site_limit %}
+limit_conn_zone $blitzecdn_websocket_site_key zone=blitzecdn_ws_site:1m;
+limit_conn blitzecdn_ws_site {{ site_limit }};
+{% endif %}
+{% if edge_limit %}
+map $blitzecdn_websocket_site_key $blitzecdn_websocket_edge_key {
+    "" "";
+    default edge;
+}
+limit_conn_zone $blitzecdn_websocket_edge_key zone=blitzecdn_ws_edge:1m;
+limit_conn blitzecdn_ws_edge {{ edge_limit }};
+{% endif %}
+{% if handshake_rate %}
+map $blitzecdn_websocket_site_key $blitzecdn_websocket_peer_key {
+    "" "";
+    default "$blitzecdn_websocket_site_key:$binary_remote_addr";
+}
+limit_req_zone $blitzecdn_websocket_peer_key zone=blitzecdn_ws_handshake:10m rate={{ handshake_rate }}r/m;
+limit_req_status 429;
+{% endif %}

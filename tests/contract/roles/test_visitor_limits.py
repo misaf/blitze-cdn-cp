@@ -72,7 +72,10 @@ def test_limits_are_set_from_controller_settings():
 def test_zero_turns_the_connection_limit_off():
     http = _http_block(_render(blitzecdn_nginx_limit_conn_per_ip=0))
 
-    assert "limit_conn" not in http
+    assert "limit_conn " not in http
+    assert "limit_conn_zone " not in http
+    # Other capability zones still use the standard rejection status.
+    assert "    limit_conn_status 429;\n" in http
     # The timeouts are independent of the cap and stay.
     assert "    client_body_timeout 10s;\n" in http
 

@@ -272,7 +272,7 @@ in_edge 'ansible-galaxy collection install -r /workspace/src/blitzecdn/assets/an
 # Placed by hand under the capability data directory, since this runner has no
 # MaxMind credentials; that is also the air-gapped path.
 in_edge "install -d -m 0755 ${GEOIP_DIR} && curl -fsSL --proto '=https' --tlsv1.2 'https://raw.githubusercontent.com/maxmind/MaxMind-DB/${MMDB_COMMIT}/test-data/GeoIP2-Country-Test.mmdb' -o ${GEOIP_DB} && echo '${MMDB_SHA256}  ${GEOIP_DB}' | sha256sum -c -"
-in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-hop.test,DNS:ws-strict-direct.test,DNS:ws-strict-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
+in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-direct-alias.test,DNS:ws-hop.test,DNS:ws-strict-direct.test,DNS:ws-strict-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
 docker cp "${edge}:/etc/blitzecdn/tls/integration.pem" "${workdir}/websocket-edge.pem"
 in_edge "openssl rand -base64 48 > /run/blitzecdn-under-attack-secret && chmod 0600 /run/blitzecdn-under-attack-secret"
 
@@ -480,6 +480,12 @@ for log in /var/log/nginx/domains/ws-strict-direct.test.error.log /var/log/nginx
     in_edge "grep -F 'upstream SSL certificate verify error' ${log} | grep -qF '/upstream-tls/${reason}'"
   done
 done
+
+say "WebSocket budgets isolate sites and account for each visitor connection once"
+docker exec "${websocket_origin}" python /probe.py limits "${edge_ip}" /harness/websocket-edge.pem
+in_edge 'grep -F "blitzecdn_ws_site" /var/log/nginx/domains/ws-direct.test.error.log | grep -qF "/capacity/site-limit"'
+in_edge 'grep -F "blitzecdn_ws_edge" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/edge-limit"'
+in_edge 'grep -F "blitzecdn_ws_handshake" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/handshake-rate"'
 
 # --------------------------------------------------------------------------
 # Path-rule redirects

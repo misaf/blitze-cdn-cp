@@ -158,3 +158,39 @@ def test_websocket_timeout_is_compiled_for_both_hops_without_changing_http(
         assert "proxy_read_timeout 45s;" in alternate
     assert "proxy_read_timeout 70s;" in direct
     assert "proxy_read_timeout 45s;" not in direct
+
+
+def test_websocket_budgets_are_bound_at_ingress_and_share_the_security_rate_phase(
+    settings, tmp_path
+):
+    configured = with_capability_settings(
+        settings,
+        websocket_edge_max_connections=12,
+        websocket_site_max_connections=3,
+        websocket_handshakes_per_minute=90,
+    )
+    control = build_application(
+        settings=configured, repository=Stores(configured.database_path)
+    )
+    seed_site(
+        control,
+        ssl_mode="off",
+        cache_enabled=True,
+        cache_ttl_overrides={"text/plain": "1m"},
+        rate_limit={"rate": "30r/m", "status": 503},
+    )
+
+    bundle = _assert_parity(control, tmp_path)
+    limits = bundle.files["nginx/conf.d/blitzecdn-feature-websocket-http.conf"].decode()
+    assert "limit_conn blitzecdn_ws_edge 12;" in limits
+    assert "limit_conn blitzecdn_ws_site 3;" in limits
+    assert "zone=blitzecdn_ws_handshake:10m rate=90r/m;" in limits
+    site = bundle.files["nginx/sites-available/example-com.conf"].decode()
+    # The origin hop has no site key, so it never consumes another slot.
+    hop, visitor = site.split("    server_name cdn.example.com;", 1)
+    assert "set $blitzecdn_websocket_site" not in hop
+    assert "set $blitzecdn_websocket_site example-com;" in visitor
+    block = visitor.split("    location / {", 1)[1].split("\n    }", 1)[0]
+    assert "limit_req zone=blitzecdn_ws_handshake " in block
+    assert "limit_req zone=blitzecdn_rate_30rm " in block
+    assert "limit_req_status 503;" in block
