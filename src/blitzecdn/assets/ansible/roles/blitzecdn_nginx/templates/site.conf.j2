@@ -5,10 +5,29 @@
 {% if ':' in origin_host and not origin_host.startswith('[') %}{% set origin_host = '[' ~ origin_host ~ ']' %}{% endif %}
 {% set max_upload_size = item.max_upload_size | default('100m') %}
 {# `scope`: the host, or a path rule's merged scope. See docs/design/path-rules.md. #}
-{% macro fragments(context, listener_port, visitor_scheme, redirect_https=false, first_hostname=true, scope=none) %}
+{% macro fragments(context, listener_port, visitor_scheme, redirect_https=false, first_hostname=true, scope=none, proxy_variant=false) %}
 {% for resource in blitzecdn_nginx_resources[context] | default([]) %}
-{{ lookup('ansible.builtin.template', resource.template, template_vars={'site': item if scope is none else scope, 'listener_port': listener_port, 'visitor_scheme': visitor_scheme, 'redirect_https': redirect_https, 'default_server': false, 'first_hostname': first_hostname}) }}
+{{ lookup('ansible.builtin.template', resource.template, template_vars={'site': item if scope is none else scope, 'listener_port': listener_port, 'visitor_scheme': visitor_scheme, 'redirect_https': redirect_https, 'default_server': false, 'first_hostname': first_hostname, 'proxy_variant': proxy_variant}) }}
 {% endfor %}
+{% endmacro %}
+{% macro proxy_options(listener_port, visitor_scheme, variant=false) %}
+{% set options = fragments('proxy', listener_port, visitor_scheme, proxy_variant=variant) | trim %}
+{% if options %}
+        {{ options }}
+{% else %}
+        proxy_set_header Connection "";
+{% endif %}
+        proxy_connect_timeout {{ blitzecdn_nginx_proxy_connect_timeout }};
+{% if not variant %}
+        proxy_read_timeout {{ blitzecdn_nginx_proxy_read_timeout }};
+{% endif %}
+{% endmacro %}
+{# Named dispatch leaves the original URI and query intact. In a visitor
+   location try_files runs after the access fragments, whichever proxy is chosen. #}
+{% macro dispatch_proxy(name, selector) %}
+        root {{ blitzecdn_edge_runtime.paths.empty }};
+{% set prefix = '${' ~ selector ~ '}' if selector else '' %}
+        try_files /__blitzecdn_dispatch__ @blitzecdn_{{ prefix }}{{ name }};
 {% endmacro %}
 {# "<scheme>:<port>" a listener proxies to; the only place the SSL-mode matrix
    is spelled. See docs/design/origin-connections.md. #}
@@ -41,7 +60,7 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
 {% endif %}
 {% endif %}
 {% endmacro %}
-{% macro proxy(listener_port, visitor_scheme='http', scope=none) %}
+{% macro proxy(listener_port, visitor_scheme='http', scope=none, variant=false) %}
 {% set visitor_headers = ((scope if scope is not none else item).visitor_headers | default({}, true)) or {} %}
 {% set connecting_ip = visitor_headers.connecting_ip | default(true) %}
 {% set origin = origin_of(listener_port, visitor_scheme) | string %}
@@ -63,16 +82,20 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header BZ-Connecting-IP {{ '$remote_addr' if connecting_ip else '""' }};
         proxy_set_header BZ-IPCountry $blitzecdn_visitor_ip_country;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $blitzecdn_connection_upgrade;
 {% if not hop %}
 {{ origin_tls(origin) }}
 {% endif %}
-        proxy_connect_timeout {{ blitzecdn_nginx_proxy_connect_timeout }};
-        proxy_read_timeout {{ blitzecdn_nginx_proxy_read_timeout }};
+{{ proxy_options(listener_port, visitor_scheme, variant) }}
 {% if secure and blitzecdn_nginx_hsts_enabled %}
         add_header Strict-Transport-Security "max-age={{ blitzecdn_nginx_hsts_max_age }}" always;
 {% endif %}
+{% endmacro %}
+{% macro visitor_proxy_location(name, listener_port, visitor_scheme, scope=none, variant=false) %}
+    location {{ name }} {
+        set $blitzecdn_visitor_ip_country "";
+{{ fragments('upstream', listener_port, visitor_scheme, scope=scope) }}
+{{ proxy(listener_port, visitor_scheme, scope, variant) }}
+    }
 {% endmacro %}
 {% macro reserved_locations() %}
     location = /.blitzecdn/release {
@@ -122,18 +145,19 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
         }
 {% endif %}
         return {{ redirect.status }} "{{ redirect.target | replace('$1', '') }}{{ query }}";
+    }
 {% else %}
 {% set scope = item | combine(location.settings, {'variable_scope': location.variable_scope}) %}
+{% set name = 'path_' ~ location.rule %}
+{% set selector = fragments('proxy_variant', listener_port, visitor_scheme) | trim %}
 {{ fragments('access', listener_port, visitor_scheme, false, true, scope) }}
-        root {{ blitzecdn_edge_runtime.paths.empty }};
-        try_files /__blitzecdn_dispatch__ @blitzecdn_path_{{ location.rule }};
+{{ dispatch_proxy(name, selector) }}
     }
-    location @blitzecdn_path_{{ location.rule }} {
-        set $blitzecdn_visitor_ip_country "";
-{{ fragments('upstream', listener_port, visitor_scheme, false, true, scope) }}
-{{ proxy(listener_port, visitor_scheme, scope) }}
+{{ visitor_proxy_location('@blitzecdn_' ~ name, listener_port, visitor_scheme, scope) }}
+{% if selector %}
+{{ visitor_proxy_location('@blitzecdn_alternate_' ~ name, listener_port, visitor_scheme, scope, true) }}
 {% endif %}
-    }
+{% endif %}
 {% endif %}
 {% endfor %}
 {% endmacro %}
@@ -141,19 +165,40 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
 {% if not redirect_https %}
 {{ path_locations(listener_port, visitor_scheme, hostname) }}
 {% endif %}
+{% set selector = '' if redirect_https else fragments('proxy_variant', listener_port, visitor_scheme) | trim %}
     location / {
 {{ fragments('access', listener_port, visitor_scheme, redirect_https) }}
-        root {{ blitzecdn_edge_runtime.paths.empty }};
-        try_files /__blitzecdn_dispatch__ @blitzecdn_upstream;
+{{ dispatch_proxy('upstream', selector) }}
     }
+{% if redirect_https %}
     location @blitzecdn_upstream {
         set $blitzecdn_visitor_ip_country "";
 {{ fragments('upstream', listener_port, visitor_scheme, redirect_https) }}
-{% if redirect_https %}
         return 301 https://$host$request_uri;
+    }
 {% else %}
-{{ proxy(listener_port, visitor_scheme) }}
+{{ visitor_proxy_location('@blitzecdn_upstream', listener_port, visitor_scheme) }}
+{% if selector %}
+{{ visitor_proxy_location('@blitzecdn_alternate_upstream', listener_port, visitor_scheme, variant=true) }}
 {% endif %}
+{% endif %}
+{% endmacro %}
+{% macro origin_proxy_location(name, origin, hop, variant=false) %}
+    location {{ name }} {
+        proxy_pass {{ origin.split(':')[0] }}://{{ upstream_name(origin) }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_bz_origin_host;
+        proxy_set_header BZ-Origin-Host "";
+        proxy_request_buffering off;
+        proxy_buffering off;
+{{ origin_tls(origin) }}
+{{ proxy_options(origin.split(':')[1] | int, origin.split(':')[0], variant=variant) }}
+        proxy_ignore_headers X-Accel-Redirect X-Accel-Limit-Rate X-Accel-Buffering X-Accel-Charset;
+        proxy_pass_header X-Accel-Redirect;
+        proxy_pass_header X-Accel-Limit-Rate;
+        proxy_pass_header X-Accel-Buffering;
+        proxy_pass_header X-Accel-Charset;
+        {{ hop }}
     }
 {% endmacro %}
 {# Socket options belong to exactly one server per address:port. #}
@@ -200,31 +245,22 @@ upstream {{ upstream_name(origin) }} {
 {% for origin in origins.wanted %}
 {% set hop = origin_fragments(origin) | trim %}
 {% if hop %}
+{% set selector = fragments('proxy_variant', origin.split(':')[1] | int, origin.split(':')[0]) | trim %}
 server {
     listen 127.0.0.1:{{ blitzecdn_nginx_origin_hop_port }};
     server_name {{ hop_name(origin) }};
     access_log off;
     client_max_body_size 0;
     limit_conn_dry_run on;
+{% if selector %}
     location / {
-        proxy_pass {{ origin.split(':')[0] }}://{{ upstream_name(origin) }};
-        proxy_http_version 1.1;
-        proxy_set_header Host $http_bz_origin_host;
-        proxy_set_header BZ-Origin-Host "";
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $blitzecdn_connection_upgrade;
-        proxy_request_buffering off;
-        proxy_buffering off;
-{{ origin_tls(origin) }}
-        proxy_connect_timeout {{ blitzecdn_nginx_proxy_connect_timeout }};
-        proxy_read_timeout {{ blitzecdn_nginx_proxy_read_timeout }};
-        proxy_ignore_headers X-Accel-Redirect X-Accel-Limit-Rate X-Accel-Buffering X-Accel-Charset;
-        proxy_pass_header X-Accel-Redirect;
-        proxy_pass_header X-Accel-Limit-Rate;
-        proxy_pass_header X-Accel-Buffering;
-        proxy_pass_header X-Accel-Charset;
-        {{ hop }}
+{{ dispatch_proxy('origin_proxy', selector) }}
     }
+{{ origin_proxy_location('@blitzecdn_origin_proxy', origin, hop) }}
+{{ origin_proxy_location('@blitzecdn_alternate_origin_proxy', origin, hop, true) }}
+{% else %}
+{{ origin_proxy_location('/', origin, hop) }}
+{% endif %}
 }
 {% endif %}
 {% endfor %}

@@ -16,7 +16,17 @@ from blitzecdn.core.features.types import NginxContribution
 __all__ = ["ResolvedNginxResource", "resolve_nginx_resources"]
 
 
-_CONTEXTS = ("http", "server", "access", "upstream", "origin", "module", "page")
+_CONTEXTS = (
+    "http",
+    "server",
+    "access",
+    "upstream",
+    "origin",
+    "module",
+    "page",
+    "proxy",
+    "proxy_variant",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,4 +81,6 @@ def resolve_nginx_resources(
                 resolved[context].append(
                     ResolvedNginxResource(contribution.feature, name, template)
                 )
+    if len(resolved["proxy_variant"]) > 1:
+        raise FeatureError("only one Nginx proxy variant selector can be contributed")
     return {context: tuple(resources) for context, resources in resolved.items()}

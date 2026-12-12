@@ -234,6 +234,7 @@ def test_the_harness_release_renders_and_is_content_addressed(tmp_path):
         "nginx/sites-enabled/blitzecdn-default.conf",
         "nginx/sites-enabled/site-one-test.conf",
         "nginx/sites-enabled/site-two-test.conf",
+        "nginx/sites-enabled/ws-disabled-test.conf",
         "nginx/sites-enabled/ws-direct-test.conf",
         "nginx/sites-enabled/ws-hop-test.conf",
     }

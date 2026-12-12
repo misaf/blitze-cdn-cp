@@ -134,6 +134,8 @@ blitzecdn	schema	CdnSite.ssl_automatic_mode	SslAutomaticMode optional
 blitzecdn	schema	CdnSite.ssl_mode	SslMode optional
 blitzecdn	schema	CdnSite.under_attack_mode	boolean optional
 blitzecdn	schema	CdnSite.visitor_headers	SiteVisitorHeaders optional
+blitzecdn	schema	CdnSite.websocket_enabled	boolean optional
+blitzecdn	schema	CdnSite.websocket_idle_timeout_seconds	IdleTimeoutSeconds|null optional
 blitzecdn	schema	CertificateInfo.certificate_digest	string required
 blitzecdn	schema	CertificateInfo.domains	array[string] required
 blitzecdn	schema	CertificateInfo.email	string|null optional
@@ -260,6 +262,8 @@ blitzecdn	schema	Domain.ssl_automatic_mode	SslAutomaticMode optional
 blitzecdn	schema	Domain.ssl_mode	SslMode optional
 blitzecdn	schema	Domain.under_attack_mode	boolean optional
 blitzecdn	schema	Domain.visitor_headers	SiteVisitorHeaders optional
+blitzecdn	schema	Domain.websocket_enabled	boolean optional
+blitzecdn	schema	Domain.websocket_idle_timeout_seconds	IdleTimeoutSeconds|null optional
 blitzecdn	schema	DomainCreate.allow_private_origin	boolean optional
 blitzecdn	schema	DomainCreate.always_use_https	boolean optional
 blitzecdn	schema	DomainCreate.cache_bypass_cookies	array[string] optional
@@ -291,6 +295,8 @@ blitzecdn	schema	DomainCreate.ssl_automatic_mode	SslAutomaticMode optional
 blitzecdn	schema	DomainCreate.ssl_mode	SslMode optional
 blitzecdn	schema	DomainCreate.under_attack_mode	boolean optional
 blitzecdn	schema	DomainCreate.visitor_headers	SiteVisitorHeaders optional
+blitzecdn	schema	DomainCreate.websocket_enabled	boolean optional
+blitzecdn	schema	DomainCreate.websocket_idle_timeout_seconds	IdleTimeoutSeconds|null optional
 blitzecdn	schema	DomainPatch.allow_private_origin	boolean optional
 blitzecdn	schema	DomainPatch.always_use_https	boolean optional
 blitzecdn	schema	DomainPatch.cache_bypass_cookies	array[string] optional
@@ -321,6 +327,8 @@ blitzecdn	schema	DomainPatch.ssl_automatic_mode	SslAutomaticMode optional
 blitzecdn	schema	DomainPatch.ssl_mode	SslMode optional
 blitzecdn	schema	DomainPatch.under_attack_mode	boolean optional
 blitzecdn	schema	DomainPatch.visitor_headers	SiteVisitorHeaders optional
+blitzecdn	schema	DomainPatch.websocket_enabled	boolean optional
+blitzecdn	schema	DomainPatch.websocket_idle_timeout_seconds	IdleTimeoutSeconds|null optional
 blitzecdn	schema	DriftReport.checked_at	string required
 blitzecdn	schema	DriftReport.deployment_id	string required
 blitzecdn	schema	DriftReport.host_limit	string|null optional

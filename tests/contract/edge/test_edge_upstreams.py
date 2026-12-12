@@ -16,6 +16,7 @@ from support.contracts import role_defaults
 from support.edge_render import (
     mode_site,
     nginx_environment,
+    render_http_fragment,
     render_site,
     upstream_groups,
 )
@@ -23,6 +24,10 @@ from support.policy import site_from_settings
 
 from blitzecdn.capabilities.sites.adapters.ansible import site_to_ansible
 from blitzecdn.capabilities.tls.contract import SslMode
+
+REQUIRES_CAPABILITIES = {
+    "test_the_origin_request_is_one_a_pooled_connection_can_carry": ("websocket",),
+}
 
 
 def _named_groups(rendered: str) -> list[str]:
@@ -150,7 +155,7 @@ def test_the_origin_request_is_one_a_pooled_connection_can_carry():
     assert rendered.count("proxy_http_version 1.1;") == len(_named_groups(rendered))
     assert "proxy_set_header Connection $blitzecdn_connection_upgrade;" in rendered
 
-    http = nginx_environment().get_template("http.conf.j2").render(**role_defaults())
+    http = render_http_fragment("websocket-http.conf.j2", [])
     upgrade_map = http.split("map $http_upgrade $blitzecdn_connection_upgrade {", 1)[1]
     assert re.search(r"^\s*''\s+'';$", upgrade_map.split("}", 1)[0], re.M)
 

@@ -32,6 +32,7 @@ _DELIVERY: tuple[tuple[str, str | None, str | None, str], ...] = (
     ("blitzecdn", "domain minimum-tls", "PATCH /v3/domains/{domain}", ""),
     ("blitzecdn", "domain always-use-https", "PATCH /v3/domains/{domain}", ""),
     ("blitzecdn", "domain http3", "PATCH /v3/domains/{domain}", ""),
+    ("blitzecdn", "domain websocket", "PATCH /v3/domains/{domain}", ""),
     ("blitzecdn", "domain max-upload-size", "PATCH /v3/domains/{domain}", ""),
     ("blitzecdn", "domain cache", "PATCH /v3/domains/{domain}", ""),
     ("blitzecdn", "domain cache-query-string", "PATCH /v3/domains/{domain}", ""),

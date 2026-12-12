@@ -6,10 +6,11 @@ import argparse
 import asyncio
 import http.client
 import ssl
+import time
 from http import HTTPStatus
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosedError, InvalidStatus
 from websockets.http11 import Request, Response
 from websockets.sync.server import ServerConnection, serve
 
@@ -22,6 +23,9 @@ TIMEOUT = 5
 def ordinary_http(connection: ServerConnection, request: Request) -> Response | None:
     if request.headers.get("Upgrade") is not None:
         return None
+    if request.path == "/slow-http":
+        # A normal response can wait longer than the site's WebSocket timeout.
+        time.sleep(3)
     response = connection.respond(HTTPStatus.OK, RESPONSE)
     response.headers["Cache-Control"] = "public, max-age=60"
     return response
@@ -91,7 +95,7 @@ async def session(
         )
 
 
-def cached_http(address: str, host: str, path: str, expected: str) -> None:
+def cached_http(address: str, host: str, path: str, expected: str | None) -> None:
     connection = http.client.HTTPConnection(address, timeout=TIMEOUT)
     try:
         connection.request("GET", path, headers={"Host": host})
@@ -150,6 +154,39 @@ async def probe(address: str, certificate: str) -> None:
     )
 
 
+async def idle_session(uri: str, address: str, path: str) -> None:
+    async with connect(
+        uri,
+        host=address,
+        proxy=None,
+        origin=ORIGIN,
+        subprotocols=[SUBPROTOCOL],
+        open_timeout=TIMEOUT,
+        close_timeout=TIMEOUT,
+        ping_interval=None,
+    ) as connection:
+        async with asyncio.timeout(TIMEOUT):
+            assert await connection.recv() == path
+            try:
+                await connection.recv()
+            except ConnectionClosedError:
+                assert connection.close_code == 1006
+            else:
+                raise AssertionError(f"{uri}: expected the idle session to close")
+
+
+async def probe_policy(address: str) -> None:
+    path = "/idle/socket"
+    for host, cache in (("ws-direct.test", None), ("ws-hop.test", "MISS")):
+        await asyncio.gather(
+            idle_session(f"ws://{host}{path}", address, path),
+            asyncio.to_thread(cached_http, address, host, "/slow-http", cache),
+        )
+    host = "ws-disabled.test"
+    await rejected(f"ws://{host}{path}", address, ORIGIN, HTTPStatus.FORBIDDEN)
+    await asyncio.to_thread(cached_http, address, host, path, None)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -158,8 +195,12 @@ if __name__ == "__main__":
     probe_command = commands.add_parser("probe")
     probe_command.add_argument("edge_address")
     probe_command.add_argument("certificate")
+    policy_command = commands.add_parser("policy")
+    policy_command.add_argument("edge_address")
     args = parser.parse_args()
     if args.command == "origin":
         origin(args.port)
-    else:
+    elif args.command == "probe":
         asyncio.run(probe(args.edge_address, args.certificate))
+    else:
+        asyncio.run(probe_policy(args.edge_address))

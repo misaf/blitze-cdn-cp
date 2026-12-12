@@ -11,8 +11,8 @@ from support.contracts import (
     runtime_defaults,
 )
 from support.edge_render import (
-    ROLE_DIR,
     defaults_of,
+    render_http_fragment,
     render_site,
 )
 from support.paths import REPO_ROOT
@@ -36,7 +36,7 @@ from blitzecdn.capabilities.tls.contract import (
 )
 
 REQUIRES_CAPABILITIES = {
-    "test_websocket_upgrade_is_forwarded_and_never_cached": ("cache",),
+    "test_websocket_upgrade_is_forwarded_and_never_cached": ("cache", "websocket"),
     "test_cache_query_string_mode_selects_the_cache_key": ("cache",),
     "test_brotli_uses_the_managed_filter_and_keeps_gzip_fallback": ("compression",),
     "test_compression_off_says_so_rather_than_staying_silent": ("compression",),
@@ -72,9 +72,9 @@ def test_websocket_upgrade_is_forwarded_and_never_cached():
         }
     )
     rendered = render_site(site_to_ansible(site))
-    http_template = (ROLE_DIR / "templates/http.conf.j2").read_text(encoding="utf-8")
+    http = render_http_fragment("websocket-http.conf.j2", [])
 
-    assert "map $http_upgrade $blitzecdn_connection_upgrade" in http_template
+    assert "map $http_upgrade $blitzecdn_connection_upgrade" in http
     assert "proxy_set_header Upgrade $http_upgrade;" in rendered
     assert "proxy_set_header Connection $blitzecdn_connection_upgrade;" in rendered
     assert "proxy_cache_bypass $http_upgrade" in rendered

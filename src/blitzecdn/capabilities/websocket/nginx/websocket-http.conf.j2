@@ -1,0 +1,8 @@
+map $http_upgrade $blitzecdn_connection_upgrade {
+    default upgrade;
+    ''      '';
+}
+map $http_upgrade $blitzecdn_websocket_proxy_prefix {
+    default "";
+    "~*(?:^|,)[[:blank:]]*websocket[[:blank:]]*(?:,|$)" alternate_;
+}
