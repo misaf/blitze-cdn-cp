@@ -107,6 +107,7 @@ blitzecdn_nginx_sites:
     certificate_key_path: /etc/blitzecdn/tls/integration.key
     cache_enabled: false
     compression: 'off'
+    websocket_idle_timeout_seconds: 2
     firewall:
       denied_paths: [/blocked/]
   - <<: *websocket_site
@@ -125,3 +126,9 @@ blitzecdn_nginx_sites:
         variable_scope: path_ws_uncached
         settings:
           cache_enabled: false
+  - <<: *websocket_site
+    name: ws-disabled-test
+    server_names: [ws-disabled.test]
+    ssl_mode: 'off'
+    certificate_mode: disabled
+    websocket_enabled: false

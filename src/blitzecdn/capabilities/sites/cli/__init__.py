@@ -34,6 +34,7 @@ DOMAIN_ORDER = (
     "ssl-automatic",
     "minimum-tls",
     "http3",
+    "websocket",
     "max-upload-size",
     "always-use-https",
     "cache",

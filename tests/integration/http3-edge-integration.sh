@@ -452,6 +452,9 @@ for path in root.glob('*.access.log*'):
     assert b'probe-secret' not in path.read_bytes(), path
 PY
 
+say "WebSocket idle timeout and disabled handshakes preserve ordinary HTTP"
+docker exec "${websocket_origin}" python /probe.py policy "${edge_ip}"
+
 # --------------------------------------------------------------------------
 # Path-rule redirects
 # --------------------------------------------------------------------------

@@ -1,0 +1,5 @@
+{# A nonempty selector asks core for a second static proxy location. #}
+{% set timeout = site.websocket_idle_timeout_seconds | default(blitzecdn_websocket_default_idle_timeout_seconds | default(0), true) %}
+{% if not (site.websocket_enabled | default(true) | bool) or timeout %}
+blitzecdn_websocket_proxy_prefix
+{% endif %}

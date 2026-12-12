@@ -75,6 +75,8 @@ from blitzecdn.capabilities.tls.wiring import (
 from blitzecdn.capabilities.traffic.service.collection import TrafficService
 from blitzecdn.capabilities.traffic.settings import TrafficConfig
 from blitzecdn.capabilities.traffic.wiring import TrafficProvider, traffic_operations
+from blitzecdn.capabilities.websocket.settings import WebSocketConfig
+from blitzecdn.capabilities.websocket.wiring import websocket_rendering
 from blitzecdn.capabilities.workflows.ports import WorkflowHistory
 from blitzecdn.capabilities.workflows.wiring import WorkflowsProvider
 from blitzecdn.core.domain.site import CdnSite
@@ -223,6 +225,12 @@ ROSTER: tuple[RosterEntry, ...] = (
     RosterEntry(
         "blitzecdn.capabilities.http.feature",
         rendering=lambda _inputs: HTTP_RENDERING,
+    ),
+    RosterEntry(
+        "blitzecdn.capabilities.websocket.feature",
+        rendering=lambda inputs: websocket_rendering(
+            inputs.capability_config.for_feature("websocket").as_model(WebSocketConfig)
+        ),
     ),
     RosterEntry(
         "blitzecdn.capabilities.sites.feature",

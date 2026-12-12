@@ -53,6 +53,10 @@ def test_composed_policy_persists_nested_values_and_projects_flat_settings():
         "connecting_ip": True,
         "ip_country": False,
     }
+    assert document["websocket"] == {
+        "websocket_enabled": True,
+        "websocket_idle_timeout_seconds": None,
+    }
     assert set(document) == {
         "enabled",
         "tls",
@@ -63,11 +67,14 @@ def test_composed_policy_persists_nested_values_and_projects_flat_settings():
         "error_pages",
         "security",
         "headers",
+        "websocket",
     }
     settings = policy.settings(mode="json")
     assert settings["compression"] == "brotli"
     assert settings["cache_query_string_mode"] == "include"
     assert SitePolicy.from_settings(settings) == policy
+    legacy = {key: value for key, value in document.items() if key != "websocket"}
+    assert SitePolicy.model_validate(legacy) == policy
 
 
 def test_max_upload_size_is_a_closed_set_the_http_capability_owns():

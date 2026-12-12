@@ -119,3 +119,42 @@ def test_fleet_settings_and_under_attack_are_rendered_and_kept(settings, tmp_pat
     assert _SECRET not in module
     assert all(_SECRET not in content.decode() for content in bundle.files.values())
     assert "nginx/sites-available/blitzecdn-default.conf" not in bundle.files
+
+
+def test_websocket_timeout_is_compiled_for_both_hops_without_changing_http(
+    settings, tmp_path
+):
+    configured = with_capability_settings(
+        settings, websocket_default_idle_timeout_seconds=45
+    )
+    control = build_application(
+        settings=configured, repository=Stores(configured.database_path)
+    )
+    seed_site(
+        control,
+        ssl_mode="off",
+        cache_enabled=True,
+        cache_ttl_overrides={"text/plain": "1m"},
+    )
+    seed_site(
+        control,
+        domain="example.org",
+        name="example-org",
+        ssl_mode="off",
+        websocket_idle_timeout_seconds=70,
+    )
+
+    bundle = _assert_parity(control, tmp_path)
+    hop = bundle.files["nginx/sites-available/example-com.conf"].decode()
+    direct = bundle.files["nginx/sites-available/example-org.conf"].decode()
+    for location in ("origin_proxy", "upstream"):
+        ordinary = hop.split(f"location @blitzecdn_{location} {{", 1)[1].split(
+            "\n    }", 1
+        )[0]
+        alternate = hop.split(f"location @blitzecdn_alternate_{location} {{", 1)[
+            1
+        ].split("\n    }", 1)[0]
+        assert "proxy_read_timeout 30s;" in ordinary
+        assert "proxy_read_timeout 45s;" in alternate
+    assert "proxy_read_timeout 70s;" in direct
+    assert "proxy_read_timeout 45s;" not in direct

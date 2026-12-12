@@ -68,6 +68,53 @@ def test_a_zone_patch_that_breaks_a_cross_field_rule_is_refused(settings):
         assert "http3_enabled" in response.text
 
 
+def test_websocket_policy_inherits_to_hostnames_and_rejects_path_overrides(settings):
+    with TestClient(control_plane_app(settings)) as client:
+        zone = "/v3/domains/example.com"
+        created = client.post(
+            "/v3/domains", json={"name": "example.com"}, headers=API_HEADERS
+        )
+        assert created.json()["websocket_enabled"] is True
+        assert created.json()["websocket_idle_timeout_seconds"] is None
+        assert (
+            client.patch(
+                zone, json={"websocket_idle_timeout_seconds": 0}, headers=API_HEADERS
+            ).status_code
+            == 422
+        )
+        patched = client.patch(
+            zone,
+            json={"websocket_enabled": False, "websocket_idle_timeout_seconds": 90},
+            headers=API_HEADERS,
+        )
+        assert patched.status_code == 200, patched.text
+        rule = {
+            "name": "socket-host",
+            "match": "socket.example.com",
+            "overrides": {"websocket_enabled": True},
+        }
+        assert (
+            client.post(f"{zone}/rules", json=rule, headers=API_HEADERS).status_code
+            == 201
+        )
+        resolved = client.get(
+            f"{zone}/resolve",
+            params={"hostname": "socket.example.com"},
+            headers=API_HEADERS,
+        ).json()["policy"]
+        assert resolved["websocket_enabled"] is True
+        assert resolved["websocket_idle_timeout_seconds"] == 90
+        path_rule = {**rule, "name": "socket-path", "path": "/ws/"}
+        response = client.post(f"{zone}/rules", json=path_rule, headers=API_HEADERS)
+        assert response.status_code == 422
+        assert "websocket_enabled" in response.text
+        restored = client.patch(
+            zone, json={"websocket_idle_timeout_seconds": None}, headers=API_HEADERS
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["websocket_idle_timeout_seconds"] is None
+
+
 def test_rules_are_written_listed_and_resolved(settings):
     with TestClient(control_plane_app(settings)) as client:
         client.post(

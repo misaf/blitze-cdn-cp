@@ -1,0 +1,8 @@
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $blitzecdn_connection_upgrade;
+{% if proxy_variant and not (site.websocket_enabled | default(true) | bool) %}
+        deny all;
+{% elif proxy_variant %}
+{% set timeout = site.websocket_idle_timeout_seconds | default(blitzecdn_websocket_default_idle_timeout_seconds | default(0), true) %}
+        proxy_read_timeout {{ timeout | int }}s;
+{% endif %}

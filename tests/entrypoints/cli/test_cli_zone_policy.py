@@ -124,6 +124,24 @@ def test_site_under_attack_toggles_edge_mitigation(settings, monkeypatch):
     )
 
 
+def test_cli_websocket_edits_a_zone_and_inherits_the_fleet_timeout(
+    settings, monkeypatch
+):
+    control = cli_control(settings, monkeypatch)
+    seed_site(control, name="example-com", record="cdn", operator="cli")
+    command = ["domain", "websocket", "example.com", "--json"]
+
+    updated = runner.invoke(cli.app, [*command, "--off", "--idle-timeout", "90"])
+    assert updated.exit_code == 0, updated.output
+    assert json.loads(updated.stdout)["websocket_enabled"] is False
+    assert json.loads(updated.stdout)["websocket_idle_timeout_seconds"] == 90
+
+    inherited = runner.invoke(cli.app, [*command, "--inherit-idle-timeout"])
+    assert inherited.exit_code == 0, inherited.output
+    assert json.loads(inherited.stdout)["websocket_enabled"] is False
+    assert json.loads(inherited.stdout)["websocket_idle_timeout_seconds"] is None
+
+
 def test_site_ssl_automatic_can_opt_out_to_custom(settings, monkeypatch):
     control = cli_control(settings, monkeypatch)
     seed_site(control, name="example-com", record="cdn", operator="cli")

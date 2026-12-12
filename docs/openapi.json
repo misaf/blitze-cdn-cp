@@ -636,6 +636,23 @@
               "ip_country": false
             },
             "description": "The BZ-* request headers the edge writes to the origin. Each overwrites what the visitor sent under that name, and one turned off is cleared, so the BZ- namespace never carries client input."
+          },
+          "websocket_enabled": {
+            "default": true,
+            "description": "Allow HTTP/1.1 WebSocket upgrades at the edge.",
+            "title": "Websocket Enabled",
+            "type": "boolean"
+          },
+          "websocket_idle_timeout_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdleTimeoutSeconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum interval between upstream reads for a WebSocket request, in seconds. Null inherits the fleet default."
           }
         },
         "required": [
@@ -1782,6 +1799,23 @@
               "ip_country": false
             },
             "description": "The BZ-* request headers the edge writes to the origin. Each overwrites what the visitor sent under that name, and one turned off is cleared, so the BZ- namespace never carries client input."
+          },
+          "websocket_enabled": {
+            "default": true,
+            "description": "Allow HTTP/1.1 WebSocket upgrades at the edge.",
+            "title": "Websocket Enabled",
+            "type": "boolean"
+          },
+          "websocket_idle_timeout_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdleTimeoutSeconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum interval between upstream reads for a WebSocket request, in seconds. Null inherits the fleet default."
           }
         },
         "required": [
@@ -2014,6 +2048,23 @@
               "ip_country": false
             },
             "description": "The BZ-* request headers the edge writes to the origin. Each overwrites what the visitor sent under that name, and one turned off is cleared, so the BZ- namespace never carries client input."
+          },
+          "websocket_enabled": {
+            "default": true,
+            "description": "Allow HTTP/1.1 WebSocket upgrades at the edge.",
+            "title": "Websocket Enabled",
+            "type": "boolean"
+          },
+          "websocket_idle_timeout_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdleTimeoutSeconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum interval between upstream reads for a WebSocket request, in seconds. Null inherits the fleet default."
           }
         },
         "required": [
@@ -2213,6 +2264,22 @@
             "$ref": "#/components/schemas/SiteVisitorHeaders",
             "description": "Omit to keep the current block. A supplied object replaces all of it, omitted fields taking their defaults, so {} restores every default. Null is invalid.",
             "title": "Visitor Headers"
+          },
+          "websocket_enabled": {
+            "description": "Allow HTTP/1.1 WebSocket upgrades at the edge.",
+            "title": "Websocket Enabled",
+            "type": "boolean"
+          },
+          "websocket_idle_timeout_seconds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdleTimeoutSeconds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum interval between upstream reads for a WebSocket request, in seconds. Null inherits the fleet default."
           }
         },
         "title": "DomainPatch",
@@ -2849,6 +2916,11 @@
         ],
         "title": "HttpScheme",
         "type": "string"
+      },
+      "IdleTimeoutSeconds": {
+        "maximum": 86400.0,
+        "minimum": 1.0,
+        "type": "integer"
       },
       "JobStatus": {
         "description": "Where a job is. Four states, and only two of them are terminal.",

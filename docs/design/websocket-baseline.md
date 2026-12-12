@@ -1,9 +1,34 @@
-# WebSocket baseline on 7.x
+# WebSocket proxying on 7.x
 
 The edge already proxies RFC 6455 WebSocket sessions through an HTTP/1.1
 upgrade. A visitor can use `ws://` or `wss://` on an eligible proxied route.
 The application's endpoint can sit under a path rule. HTTP/2 and HTTP/3
 extended CONNECT are outside this baseline.
+
+## Configure a zone or hostname
+
+`websocket_enabled` defaults to `true`. A disabled hostname refuses WebSocket
+handshakes with HTTP 403. `websocket_idle_timeout_seconds` accepts whole seconds
+from 1 through 86400. Omit it on a new zone or send `null` to inherit the fleet
+default. Set the fleet default using `BLITZE_WEBSOCKET_DEFAULT_IDLE_TIMEOUT_SECONDS`
+or `websocket_default_idle_timeout_seconds` in the `[blitzecdn]` table of
+`blitzecdn.toml`. Its default of `0` inherits the ordinary HTTP read timeout,
+which defaults to 30 seconds. Existing zones without either setting retain
+their upgrade behavior.
+
+```sh
+blitzecdn domain websocket example.com --on --idle-timeout 90
+blitzecdn domain websocket example.com --inherit-idle-timeout
+blitzecdn domain websocket example.com --off
+```
+
+Through the API, use `PATCH /v3/domains/{domain}` with the same two fields.
+The first matching hostname rule can override either field through
+`blitzecdn rule add` or `POST /v3/domains/{domain}/rules`. A rule timeout
+set to `null` selects the fleet default even when the zone sets an explicit
+timeout. All proxied paths on a hostname use its effective WebSocket policy.
+Path rules can still control cache and routing behavior within their existing
+scope. Changes take effect when the next release is deployed.
 
 ## Current routing and limits
 
@@ -12,11 +37,12 @@ extended CONNECT are outside this baseline.
   without an `Upgrade` header omit `Connection` upstream, allowing HTTP
   keepalive. The cache uses the incoming `Upgrade` header to bypass both
   reads and writes for upgrade requests.
-- The fleet's `blitzecdn_nginx_proxy_read_timeout` defaults to `30s` and applies
-  to ordinary HTTP and upgraded connections at both hops. Each hop measures
-  the interval between reads from its upstream. An origin heartbeat or an
-  origin's pong reply can reset that interval. Total session duration can be
-  longer as long as upstream traffic continues. [Nginx WebSocket proxying](https://nginx.org/en/docs/http/websocket.html)
+- Nginx sets the read timeout per location. A hostname with an explicit or
+  fleet WebSocket timeout sends upgrade requests through dedicated named proxy
+  locations at the visitor and internal origin hops. Each hop measures the
+  interval between reads from its upstream. Origin heartbeats and replies
+  such as pong frames can reset the timer. Ordinary HTTP keeps
+  `blitzecdn_nginx_proxy_read_timeout`. [Nginx WebSocket proxying](https://nginx.org/en/docs/http/websocket.html)
 - `wss://` secures the visitor-to-edge connection. Origin encryption follows
   the site's SSL mode and listener. Flexible mode on 443 uses HTTP at the
   origin. The `full_strict` origin route enables certificate verification,
@@ -54,7 +80,9 @@ compression negotiation. An ordinary HTTP response is cached at the same
 URL before and after the upgrade. The probe checks a denied edge path and an
 application-level `Origin` rejection. The harness also looks for one visitor
 log entry per completed upgrade and checks downstream byte counters and
-hostname attribution.
+hostname attribution. Policy checks exercise idle closure at the direct and
+origin-hop routes, ordinary HTTP responses that take longer than the WebSocket
+timeout, and HTTP 403 when a site disables upgrades.
 
 For troubleshooting, compare the status returned by the edge and origin for
 the same URL and headers. A successful upgrade returns `101`. For a
@@ -64,22 +92,14 @@ route, check the edge error log for upstream reachability, certificate chain
 and name verification and compare the configured origin SNI with the
 certificate.
 
-## Dedicated capability and release criteria
+## Production release criteria
 
 Issue [#441](https://github.com/misaf/blitze-cdn-cp/issues/441) tracks the
-dedicated capability. The starting design is to preserve enabled-by-default
-behavior and contribute WebSocket policy through the existing zone and host
-composition and release compiler. Nginx's `proxy_read_timeout` is configured
-per location. Selecting a different timeout on the incoming upgrade requires
-routing to a location configured with that timeout while running the same
-handshake policies. The visitor proxy and loopback hop both need the effective
-timeout. Path-level policy requires a proven way to carry that scope across the
-hop. Cache read and write policy belongs to the cache capability.
+remaining work for production support.
 
 Production acceptance still requires:
 
-- Enabled/disabled and timeout policy across supported scopes, including API
-  and CLI parity and legacy release upgrade and rollback.
+- Legacy release upgrade and rollback validation on a staged deployment.
 - Verified upstream TLS and negative certificate cases, IPv6, malformed
   handshakes, pinned origin connections and reconnection with multiple
   origins and chained proxies.

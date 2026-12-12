@@ -11,6 +11,7 @@ settings live beside their owner:
 | Controller origin-probe timeout | `capabilities/origins/settings.py` |
 | Edge teardown play | `capabilities/edges/settings.py` |
 | Under Attack Mode | `capabilities/security/settings.py` |
+| WebSocket idle timeout | `capabilities/websocket/settings.py` |
 | MaxMind credentials and GeoIP refresh | `capabilities/security/geoip/settings.py` |
 | Backup location, retention and encryption | `capabilities/backup/settings.py` |
 

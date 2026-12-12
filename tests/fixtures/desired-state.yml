@@ -30,6 +30,7 @@ blitzecdn_nginx_sites:
     always_use_https: false
     certificate_mode: disabled
     enabled: true
+    websocket_enabled: true
     name: example-com
     server_names:
       - cdn.example.com
@@ -80,8 +81,9 @@ blitzecdn_nginx_sites:
     certificate_path: /etc/ssl/plain/fullchain.pem
     certificate_key_path: /etc/ssl/plain/privkey.pem
     enabled: false
+    websocket_enabled: true
     name: example-com--static-example-com
     server_names:
       - static.example.com
     origin_host: 192.0.2.10
-blitzecdn_release_digest: d660f4f401d14a68f3bb0336f8bc0c84fdd9259d295a142f6b84dbda5985694d
+blitzecdn_release_digest: 2bb40176cb42aa2e11f5168f5d316debd8f672c922098a2d9d2f8694c0036762

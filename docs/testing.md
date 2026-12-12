@@ -140,7 +140,7 @@ separate machines over a real network.
 | Encrypted backups opened by the independent `age` CLI | install job, rollback suite; quality job | The rollback backup is sealed to an `age-keygen` key and `ssh-ed25519`/`ssh-rsa` keys made off the controller. The pinned `age` CLI opens it with each and the members are checked. On the reinstalled controller, an unrelated key, a tampered and a truncated copy, and no key at all are refused with the state unchanged; the real restore takes the key on standard input, and the key is then searched for on the host's disks, journal and container logs. The backup suite runs the same CLI against every key type, both directions, armored and binary |
 | Fresh edge convergence and idempotence | HTTP/3 job | The shipped edge play, from a rendered release |
 | HTTP/1.1, HTTP/2, HTTP/3, GeoIP2, Brotli, Under Attack Mode | HTTP/3 job | A real client on the outer Docker network |
-| [WebSocket baseline](design/websocket-baseline.md) | HTTP/3 job | Real WS/WSS through direct and internal origin-hop routes, with cache and handshake checks |
+| [WebSocket proxying and policy](design/websocket-baseline.md) | HTTP/3 job | Real WS/WSS through both origin routes, with cache, handshake and idle-timeout checks |
 | Path-rule redirects answer only after maintenance, the firewall's country, method, path and source rules, the rate limit and Under Attack Mode (challenge, then a cleared redirect) | HTTP/3 job | Zones and rules compiled by the control plane, requested by `tests/integration/redirect_probe.py` from the outer network and by `curl` from the edge host's loopback |
 | Configuration reload, invalid configuration rollback | HTTP/3 job | |
 | Edge image upgrade, broken-image rollback, engine restart | HTTP/3 job | |

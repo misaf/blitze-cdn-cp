@@ -24,6 +24,7 @@ from blitzecdn.capabilities.origins.contract import OriginPolicy
 from blitzecdn.capabilities.security.contract import SecurityPolicy, SiteFirewall
 from blitzecdn.capabilities.sites.adapters.ansible import site_to_ansible
 from blitzecdn.capabilities.tls.contract import TlsPolicy
+from blitzecdn.capabilities.websocket.contract import WebSocketPolicy
 from blitzecdn.core.domain.site import CdnSite
 from blitzecdn.core.domain.site_policy import SitePolicy
 
@@ -55,6 +56,7 @@ _CAPABILITY_POLICIES = {
     "security": SecurityPolicy,
     "tls": TlsPolicy,
     "origins": OriginPolicy,
+    "websocket": WebSocketPolicy,
 }
 
 #: Fields on the site model that belong to no capability policy because they
@@ -99,6 +101,8 @@ def test_the_capability_owning_each_field_is_the_one_it_reads_like():
     assert owners["cache_enabled"] == "cache"
     assert owners["visitor_headers"] == "http"
     assert owners["origin_sni"] == "origins"
+    assert owners["websocket_enabled"] == "websocket"
+    assert owners["websocket_idle_timeout_seconds"] == "websocket"
 
 
 def test_the_nginx_template_reads_only_fields_a_capability_owns():

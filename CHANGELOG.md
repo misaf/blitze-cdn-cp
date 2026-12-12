@@ -10,6 +10,11 @@ and refuses to run while it is empty. Numbers in parentheses are pull requests.
 
 ## [Unreleased]
 
+### Added
+
+- Configure WebSocket handshakes and idle timeouts per zone or hostname through
+  the API and CLI. Existing sites inherit the current proxy behavior.
+
 ## [7.0.1] - 2026-11-14
 
 ### Changed

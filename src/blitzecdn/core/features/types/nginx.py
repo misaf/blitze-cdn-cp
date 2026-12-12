@@ -14,9 +14,8 @@ __all__ = [
 class NginxContribution:
     """Static Nginx template fragments shipped by a feature.
 
-    Five structural insertion points — ``http``, server, access phase before
-    dispatch, upstream location after it, and origin — rather than directives,
-    so no capability can replace a whole server block.
+    Fragments are limited to structural insertion points, so no capability
+    can replace a whole server block.
 
     ``origin_fragments`` sit between the origin and the edge's cache: core
     routes a site's requests through a loopback hop whose location carries
@@ -25,6 +24,15 @@ class NginxContribution:
     for which every origin fragment renders empty gets no hop. They are
     rendered with ``listener_port`` and ``visitor_scheme`` set to the origin's
     port and scheme.
+
+    ``proxy_fragments`` render in visitor and origin-hop proxy locations with
+    ``site`` set to the hostname's scope.
+    ``proxy_variant_fragments`` has one owner and renders a variable name
+    (or empty). That Nginx variable has value ``alternate_`` for requests
+    eligible for the second named proxy location and is empty otherwise.
+    Both named locations have the same upstream fragments and routing.
+    The proxy fragment receives ``proxy_variant`` and owns the read timeout
+    in the second location. The ordinary location uses the role's timeout.
 
     ``module_fragments`` are not Nginx configuration but executable njs
     modules, rendered into the runtime's modules directory under their name
@@ -48,3 +56,5 @@ class NginxContribution:
     origin_fragments: tuple[str, ...] = ()
     module_fragments: tuple[str, ...] = ()
     page_fragments: tuple[str, ...] = ()
+    proxy_fragments: tuple[str, ...] = ()
+    proxy_variant_fragments: tuple[str, ...] = ()
