@@ -132,3 +132,16 @@ blitzecdn_nginx_sites:
     ssl_mode: 'off'
     certificate_mode: disabled
     websocket_enabled: false
+  - <<: *websocket_site
+    name: ws-strict-direct-test
+    server_names: [ws-strict-direct.test]
+    ssl_mode: full_strict
+    origin_sni: ws-origin.test
+  - <<: *websocket_site
+    name: ws-strict-hop-test
+    server_names: [ws-strict-hop.test]
+    ssl_mode: full_strict
+    origin_sni: ws-origin.test
+    cache_enabled: true
+    cache_level: everything
+    cache_ttl_overrides: {text/plain: 5m}
