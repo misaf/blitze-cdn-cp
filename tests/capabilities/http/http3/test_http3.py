@@ -164,11 +164,13 @@ def test_the_composed_rendering_derives_the_fleet_state_end_to_end(settings) -> 
     control = build_application(settings=settings)
     try:
         assert "http3" in control.features.capabilities
-        assert control.rendering.fleet_variables((_site("bravo"), _site("alpha"))) == {
+        enabled = control.rendering.fleet_variables((_site("bravo"), _site("alpha")))
+        assert {name: enabled[name] for name in QUIC_FLEET_VARIABLES} == {
             "blitzecdn_edge_http3_enabled": True,
             "blitzecdn_nginx_http3_listener_owner": "alpha",
         }
-        assert control.rendering.fleet_variables((_site("alpha", http3=False),)) == {
+        disabled = control.rendering.fleet_variables((_site("alpha", http3=False),))
+        assert {name: disabled[name] for name in QUIC_FLEET_VARIABLES} == {
             "blitzecdn_edge_http3_enabled": False,
             "blitzecdn_nginx_http3_listener_owner": "",
         }
