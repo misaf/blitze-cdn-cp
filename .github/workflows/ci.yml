@@ -185,7 +185,7 @@ jobs:
       # harness's first `uv sync` to discover there is none.
       - name: Install Python
         run: uv python install 3.15.2
-      - name: Provision and test HTTP/1.1, HTTP/2, HTTP/3, GeoIP2, and Brotli
+      - name: Provision and test HTTP/1.1, HTTP/2, HTTP/3, WebSocket, GeoIP2, and Brotli
         env:
           DIAGNOSTICS_DIR: ${{ runner.temp }}/diagnostics
         run: bash tests/integration/http3-edge-integration.sh

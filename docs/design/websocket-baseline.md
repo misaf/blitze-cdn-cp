@@ -1,0 +1,91 @@
+# WebSocket baseline on 7.x
+
+The edge already proxies RFC 6455 WebSocket sessions through an HTTP/1.1
+upgrade. A visitor can use `ws://` or `wss://` on an eligible proxied route.
+The application's endpoint can sit under a path rule. HTTP/2 and HTTP/3
+extended CONNECT are outside this baseline.
+
+## Current routing and limits
+
+- The visitor proxy and optional [internal origin hop](origin-connections.md#the-origin-hop)
+  both use HTTP/1.1 upstream and forward `Upgrade` and `Connection`. Requests
+  without an `Upgrade` header omit `Connection` upstream, allowing HTTP
+  keepalive. The cache uses the incoming `Upgrade` header to bypass both
+  reads and writes for upgrade requests.
+- The fleet's `blitzecdn_nginx_proxy_read_timeout` defaults to `30s` and applies
+  to ordinary HTTP and upgraded connections at both hops. Each hop measures
+  the interval between reads from its upstream. An origin heartbeat or an
+  origin's pong reply can reset that interval. Total session duration can be
+  longer as long as upstream traffic continues. [Nginx WebSocket proxying](https://nginx.org/en/docs/http/websocket.html)
+- `wss://` secures the visitor-to-edge connection. Origin encryption follows
+  the site's SSL mode and listener. Flexible mode on 443 uses HTTP at the
+  origin. The `full_strict` origin route enables certificate verification,
+  uses the system trust bundle and sets the upstream server name from the
+  site's origin settings. Verified upstream WebSocket TLS still requires a
+  runtime test. See [Origin connections](origin-connections.md).
+- The handshake goes through the route's HTTP controls before tunneling.
+  After the `101`, Nginx forwards frames as bytes. The origin remains
+  responsible for authenticating the application session, validating
+  `Origin` and enforcing application-level authorization. Existing edge
+  visitor limits are keyed by client address and cover ordinary HTTP too.
+  The internal loopback hop runs the connection limit in dry-run mode.
+- The visitor access log records the handshake status and downstream byte
+  counters when the request completes. The loopback hop has access logging
+  disabled. The collector aggregates the visitor record with other HTTP
+  requests in the completion hour. The schema has no active-session gauge,
+  WebSocket-specific outcomes or client-to-edge byte counter. See
+  [Traffic accounting](../traffic-accounting.md).
+
+## Reproduce the baseline
+
+From a checkout with `uv` and Docker on a Linux host, run:
+
+```sh
+DIAGNOSTICS_DIR=.state/diagnostics bash tests/integration/http3-edge-integration.sh
+```
+
+The harness renders and deploys a release, runs an echo origin on its test
+network, and compares a direct-origin `ws://` session with sessions through
+the edge. It exercises WS and certificate-verified WSS on both the direct
+origin route and the internal origin-hop route. The origin hop's test site
+also exercises a cache-disabled path rule. The client checks text and binary
+echoes, an origin-initiated message, ping/pong, clean close, subprotocol and
+compression negotiation. An ordinary HTTP response is cached at the same
+URL before and after the upgrade. The probe checks a denied edge path and an
+application-level `Origin` rejection. The harness also looks for one visitor
+log entry per completed upgrade and checks downstream byte counters and
+hostname attribution.
+
+For troubleshooting, compare the status returned by the edge and origin for
+the same URL and headers. A successful upgrade returns `101`. For a
+connection that opens and then drops near the read timeout, check the
+interval between frames sent by the origin. For a `502` on a secure origin
+route, check the edge error log for upstream reachability, certificate chain
+and name verification and compare the configured origin SNI with the
+certificate.
+
+## Dedicated capability and release criteria
+
+Issue [#441](https://github.com/misaf/blitze-cdn-cp/issues/441) tracks the
+dedicated capability. The starting design is to preserve enabled-by-default
+behavior and contribute WebSocket policy through the existing zone and host
+composition and release compiler. Nginx's `proxy_read_timeout` is configured
+per location. Selecting a different timeout on the incoming upgrade requires
+routing to a location configured with that timeout while running the same
+handshake policies. The visitor proxy and loopback hop both need the effective
+timeout. Path-level policy requires a proven way to carry that scope across the
+hop. Cache read and write policy belongs to the cache capability.
+
+Production acceptance still requires:
+
+- Enabled/disabled and timeout policy across supported scopes, including API
+  and CLI parity and legacy release upgrade and rollback.
+- Verified upstream TLS and negative certificate cases, IPv6, malformed
+  handshakes, pinned origin connections and reconnection with multiple
+  origins and chained proxies.
+- Tenant and edge resource budgets, abuse controls, slow-peer and idle
+  cleanup, and a bounded drain policy exercised during reload and rollback.
+- Directional accounting and observable outcomes with bounded cardinality,
+  plus concurrency and churn measurements against documented thresholds.
+- Compatibility probes for Socket.IO and Laravel Reverb and validation on a
+  staged deployment before announcing production support.
