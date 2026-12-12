@@ -17,6 +17,7 @@ PATCHES = [
             "certificate_path",
             "certificate_key_path",
             "maintenance_page",
+            "websocket_idle_timeout_seconds",
         },
     ),
     (RecordPatch, set()),

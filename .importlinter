@@ -390,6 +390,20 @@ allowed_importers =
     blitzecdn.composition
     blitzecdn.entrypoints
 
+[importlinter:contract:websocket-public-surface]
+name = Other capabilities reach WebSocket policy through its package or contract
+type = protected
+protected_modules =
+    blitzecdn.capabilities.websocket.cli
+    blitzecdn.capabilities.websocket.feature
+    blitzecdn.capabilities.websocket.settings
+    blitzecdn.capabilities.websocket.wiring
+allowed_importers =
+    blitzecdn.capabilities.websocket
+    blitzecdn.assets
+    blitzecdn.composition
+    blitzecdn.entrypoints
+
 [importlinter:contract:error_pages-public-surface]
 name = Other capabilities reach error_pages only through its package or contract
 type = protected
