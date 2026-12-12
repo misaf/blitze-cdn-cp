@@ -38,6 +38,8 @@ FEATURES = (
                 )
                 / "nginx",
                 http_fragments=("websocket-http.conf.j2",),
+                server_fragments=("websocket-server.conf.j2",),
+                access_fragments=("websocket-access.conf.j2",),
                 proxy_fragments=("websocket-proxy.conf.j2",),
                 proxy_variant_fragments=("websocket-variant.j2",),
             ),

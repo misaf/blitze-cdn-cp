@@ -54,6 +54,8 @@ scope. Changes take effect when the next release is deployed.
   `Origin` and enforcing application-level authorization. Existing edge
   visitor limits are keyed by client address and cover ordinary HTTP too.
   The internal loopback hop runs the connection limit in dry-run mode.
+  WebSocket-specific budgets count attempts and sessions at visitor ingress.
+  See [WebSocket budgets](../edge-capacity.md#websocket-budgets).
 - The visitor access log records the handshake status and downstream byte
   counters when the request completes. The loopback hop has access logging
   disabled. The collector aggregates the visitor record with other HTTP
@@ -89,6 +91,11 @@ intermediate signed by the test root in the edge image's system trust store.
 Wrong certificate names, untrusted certificates, and omitted intermediates
 produce HTTP 502 and certificate-specific errors on each route.
 
+The budget probe holds sockets across aliases and sites, checks both shared
+connection boundaries, and opens a new connection after a slot is released.
+It also checks handshake rate rejection and confirms ordinary HTTP still
+works at capacity.
+
 For troubleshooting, compare the status returned by the edge and origin for
 the same URL and headers. A successful upgrade returns `101`. For a
 connection that opens and then drops near the read timeout, check the
@@ -107,8 +114,9 @@ Production acceptance still requires:
 - Legacy release upgrade and rollback validation on a staged deployment.
 - IPv6, malformed handshakes, pinned origin connections, and reconnection with
   multiple origins and chained proxies.
-- Tenant and edge resource budgets, abuse controls, slow-peer and idle
-  cleanup, and a bounded drain policy exercised during reload and rollback.
+- Tenant-wide resource budgets across derived sites, further abuse and
+  slow-peer coverage, and a bounded drain policy exercised during reload and
+  rollback.
 - Directional accounting and observable outcomes with bounded cardinality,
   plus concurrency and churn measurements against documented thresholds.
 - Compatibility probes for Socket.IO and Laravel Reverb and validation on a

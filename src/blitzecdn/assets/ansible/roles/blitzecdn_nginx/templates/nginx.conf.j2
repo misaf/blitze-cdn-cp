@@ -44,9 +44,9 @@ http {
 {% if blitzecdn_nginx_limit_conn_per_ip | int > 0 %}
     limit_conn_zone $binary_remote_addr zone=blitzecdn_conn_per_ip:{{ blitzecdn_nginx_limit_conn_zone_size }};
     limit_conn blitzecdn_conn_per_ip {{ blitzecdn_nginx_limit_conn_per_ip }};
+{% endif %}
     limit_conn_status 429;
     limit_conn_log_level warn;
-{% endif %}
     include {{ blitzecdn_edge_runtime.paths.nginx }}/conf.d/*.conf;
     include {{ blitzecdn_edge_runtime.paths.nginx }}/sites-enabled/*;
 }

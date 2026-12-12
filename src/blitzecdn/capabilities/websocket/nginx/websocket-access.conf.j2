@@ -1,0 +1,5 @@
+{# Install the rate limit alongside the ordinary security rate limit. Nginx
+   inherits the entire list only where the location has none of its own. #}
+{% if blitzecdn_websocket_handshakes_per_minute | default(0) | int > 0 %}
+        limit_req zone=blitzecdn_ws_handshake burst=20 nodelay;
+{% endif %}

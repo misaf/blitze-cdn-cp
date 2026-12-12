@@ -43,6 +43,41 @@ it are answered `429`. The ceiling is generous on purpose, because a corporate
 or carrier-grade NAT puts many visitors behind one address. Under Attack Mode
 remains the per-site, manual response to an attack these limits do not stop.
 
+## WebSocket budgets
+
+The controller applies these defaults independently on every edge. Set them in
+`.env` using the environment names below, or in the `[blitzecdn]` table of
+`blitzecdn.toml` using their lowercase names without `BLITZE_`. Deploy a new
+release after changing them.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `BLITZE_WEBSOCKET_EDGE_MAX_CONNECTIONS` | 1024 | Concurrent WebSocket requests across the edge |
+| `BLITZE_WEBSOCKET_SITE_MAX_CONNECTIONS` | 256 | Concurrent WebSocket requests for each derived site on the edge |
+| `BLITZE_WEBSOCKET_HANDSHAKES_PER_MINUTE` | 600 | Upgrade attempts per client address and derived site on the edge, with a burst allowance of 20 |
+
+Set a value to `0` to disable that limit. The site budget applies uniformly to
+each derived site. Aliases, listeners and proxied paths of the same site share
+its counters. Workers share counters through Nginx memory zones. Different
+edges enforce their own budgets. A zone that serves multiple derived sites
+therefore has multiple site buckets on each edge.
+
+An upgrade counts from ingress through the end of the session. Ordinary HTTP
+uses the original visitor limits. The internal origin hop consumes no extra
+WebSocket slot. The rate key uses the client address seen by Nginx, so changing
+a forwarded address header cannot reset the bucket. Existing site security
+limits also apply to the handshake.
+
+Rejections normally return HTTP 429. A site's explicit request-rate status
+also applies to its WebSocket rate rejections. The edge error log identifies
+the rejecting zone as `blitzecdn_ws_edge`, `blitzecdn_ws_site`, or
+`blitzecdn_ws_handshake`. These limits count requests that have supplied a
+complete HTTP header, including upgrade attempts the origin later rejects.
+
+Choose ceilings using the edge's worker and file descriptor capacity. An
+origin-hop session uses additional connections inside the edge. Staging and
+capacity measurements are tracked in [#441](https://github.com/misaf/blitze-cdn-cp/issues/441).
+
 The host must support the requested process limit through `fs.nr_open` and have
 sufficient system-wide file capacity through `fs.file-max`. BlitzeCDN does not
 replace these with fixed values that could lower a host's existing capacity.
