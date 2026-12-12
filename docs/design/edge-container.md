@@ -28,8 +28,14 @@ the worker reads are chowned to it.
 
 ## Shutdown
 
-`stop_signal: SIGQUIT` is nginx's graceful shutdown. SIGTERM is immediate and
-turns every container replacement into a burst of visitor errors.
+`stop_signal: SIGQUIT` lets Nginx drain in-flight connections before shutdown.
+Nginx gives retiring workers up to 20 seconds to finish on both a configuration
+reload and a graceful stop. The Compose default of 30 seconds leaves time for
+the workers and master to exit before Docker sends SIGKILL. Keep any custom
+`blitzecdn_edge_stack_stop_grace_period` above 20 seconds and use `docker compose
+stop` for operator-initiated shutdowns so the configured grace period applies.
+See [Nginx process control](https://nginx.org/en/docs/control.html) and the
+[worker shutdown timeout](https://nginx.org/en/docs/ngx_core_module.html#worker_shutdown_timeout).
 
 ## Mounts
 

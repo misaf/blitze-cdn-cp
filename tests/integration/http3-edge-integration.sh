@@ -595,9 +595,35 @@ withdrawn=$("${acme_client[@]}" -o /dev/null -w '%{http_code}' "${ACME_URL}")
 # --------------------------------------------------------------------------
 # Configuration deployment is a reload, never a replacement
 # --------------------------------------------------------------------------
+start_websocket_drain() {
+  local transition=$1
+  drain_log="${workdir}/websocket-drain-${transition}.log"
+  docker exec "${websocket_origin}" python /probe.py drain "${edge_ip}" \
+    /harness/websocket-edge.pem "${transition}" >"${drain_log}" 2>&1 &
+  drain_pid=$!
+  for _ in $(seq 40); do
+    if grep -qx 'Drain sessions ready' "${drain_log}"; then
+      return
+    fi
+    kill -0 "${drain_pid}" 2>/dev/null || break
+    sleep 0.25
+  done
+  cat "${drain_log}"
+  fail "the WebSocket drain probe did not open its sessions"
+}
+
+finish_websocket_drain() {
+  if ! wait "${drain_pid}"; then
+    cat "${drain_log}"
+    fail "the WebSocket drain probe failed"
+  fi
+}
+
 say "A configuration change reloads rather than recreates the container"
 in_edge 'install -d -m 0755 /var/cache/nginx/blitzecdn/keep && touch /var/cache/nginx/blitzecdn/keep/marker'
+start_websocket_drain reload
 deploy blitzecdn_nginx_hsts_enabled=true
+finish_websocket_drain
 in_edge "docker inspect -f '{{.Id}}' blitzecdn-edge | grep -qx '${container_id}'" ||
   fail "a configuration change replaced the edge container"
 hsts=$("${client[@]}" --http2 -D - -o /dev/null https://site-one.test/)
@@ -615,7 +641,9 @@ in_edge "docker exec blitzecdn-edge nginx -t -c ${ACTIVE_CONF}"
 # Image upgrade
 # --------------------------------------------------------------------------
 say "Upgrading the edge runtime image"
+start_websocket_drain stop
 deploy blitzecdn_edge_image="${EDGE_TAG_NEXT}"
+finish_websocket_drain
 in_edge "docker inspect -f '{{.Id}}' blitzecdn-edge | grep -qx '${container_id}'" &&
   fail "an image upgrade did not replace the edge container"
 in_edge 'docker inspect -f "{{.Config.Image}}" blitzecdn-edge'
