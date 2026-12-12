@@ -13,7 +13,8 @@
 # between. A copy of the play would pass while the real one drifted.
 #
 # Proves: a fresh install converges and is idempotent; every listener answers
-# over HTTP/1.1, HTTP/2 and HTTP/3; GeoIP2, Brotli and Under Attack Mode work; a
+# over HTTP/1.1, HTTP/2 and HTTP/3; WS/WSS works on both origin routes;
+# GeoIP2, Brotli and Under Attack Mode work; a
 # path-rule redirect answers only after the firewall, the rate limit, Under
 # Attack Mode and maintenance mode have; a
 # site change reloads without replacing the container; an image upgrade replaces
@@ -39,19 +40,20 @@ suffix=$$
 network="blitzecdn-http3-${suffix}"
 edge="blitzecdn-http3-edge-${suffix}"
 origin="blitzecdn-http3-origin-${suffix}"
+websocket_origin="blitzecdn-websocket-origin-${suffix}"
 workdir=$(mktemp -d)
 
 cleanup() {
   local status=$?
   # DIAGNOSTICS_DIR collects the edge host's journal and container logs, and
-  # the origin's, from a failed run before they go; CI keeps them as an
+  # the origins', from a failed run before they go; CI keeps them as an
   # artifact.
   if [[ ${status} != 0 && -n ${DIAGNOSTICS_DIR:-} ]]; then
-    bash "${project_dir}/scripts/collect-diagnostics.sh" "${DIAGNOSTICS_DIR}" "${edge}" "${origin}"
+    bash "${project_dir}/scripts/collect-diagnostics.sh" "${DIAGNOSTICS_DIR}" "${edge}" "${origin}" "${websocket_origin}"
   fi
   # `-v`: the edge host's anonymous volumes go with it. They hold a whole
   # container engine's images, and a runner that keeps them keeps gigabytes.
-  docker rm -f -v "${edge}" "${origin}" >/dev/null 2>&1 || true
+  docker rm -f -v "${edge}" "${origin}" "${websocket_origin}" >/dev/null 2>&1 || true
   docker network rm "${network}" >/dev/null 2>&1 || true
   rm -rf -- "${workdir}"
 }
@@ -207,6 +209,22 @@ docker run -d --name "${origin}" --network "${network}" \
   sh -c 'mkdir -p /srv && head -c 8192 /dev/zero | tr "\0" x > /srv/index.html && exec python -m http.server 80 -d /srv' \
   >/dev/null
 
+say "Starting the WebSocket echo origin"
+# Share the pure Python part of the checkout's locked WebSocket library with
+# the Linux fixture. This also works when uv synced on macOS, with no second
+# dependency install inside Docker.
+uv run --project "${project_dir}" --no-sync python -c '
+import shutil, sys, websockets
+from pathlib import Path
+shutil.copytree(Path(websockets.__file__).parent, Path(sys.argv[1]) / "websockets",
+                ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.pyd"))
+' "${workdir}/websocket-deps"
+docker run -d --name "${websocket_origin}" --network "${network}" \
+  --network-alias blitzecdn-websocket-origin \
+  --mount "type=bind,source=${workdir},target=/harness,readonly" \
+  --mount "type=bind,source=${project_dir}/tests/integration/websocket_probe.py,target=/probe.py,readonly" \
+  -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine python /probe.py origin --port 80 >/dev/null
+
 say "Starting a clean Ubuntu 26.04 edge host"
 # Anonymous volumes for /var/lib/docker and /var/lib/containerd: the nested
 # engine's overlay mounts cannot sit on the outer container's overlay rootfs
@@ -242,7 +260,8 @@ in_edge 'ansible-galaxy collection install -r /workspace/src/blitzecdn/assets/an
 # Placed by hand under the capability data directory, since this runner has no
 # MaxMind credentials; that is also the air-gapped path.
 in_edge "install -d -m 0755 ${GEOIP_DIR} && curl -fsSL --proto '=https' --tlsv1.2 'https://raw.githubusercontent.com/maxmind/MaxMind-DB/${MMDB_COMMIT}/test-data/GeoIP2-Country-Test.mmdb' -o ${GEOIP_DB} && echo '${MMDB_SHA256}  ${GEOIP_DB}' | sha256sum -c -"
-in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
+in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
+docker cp "${edge}:/etc/blitzecdn/tls/integration.pem" "${workdir}/websocket-edge.pem"
 in_edge "openssl rand -base64 48 > /run/blitzecdn-under-attack-secret && chmod 0600 /run/blitzecdn-under-attack-secret"
 
 # The images must reach this host's own engine (the playbook does not pull), and
@@ -299,6 +318,11 @@ container_id=$(in_edge 'docker inspect -f "{{.Id}}" blitzecdn-edge')
 # --------------------------------------------------------------------------
 # Traffic
 # --------------------------------------------------------------------------
+say "HTTP/1.1 WebSocket sessions through the direct route and internal origin hop"
+in_edge '! grep -q "proxy_pass http://blitzecdn_origin_hop;" /etc/blitzecdn/releases/current/nginx/sites-available/ws-direct-test.conf'
+in_edge 'grep -q "proxy_pass http://blitzecdn_origin_hop;" /etc/blitzecdn/releases/current/nginx/sites-available/ws-hop-test.conf'
+docker exec "${websocket_origin}" python /probe.py probe "${edge_ip}" /harness/websocket-edge.pem
+
 say "Under Attack Mode intercept before origin processing"
 challenge=$("${challenge_client[@]}" --http2 -D - -o /dev/null https://site-two.test/private)
 printf '%s\n' "${challenge}"
@@ -378,9 +402,10 @@ in_edge "grep -q 'hostname-access-probe' /var/log/nginx/domains/site-alias.test.
 in_edge "grep -q 'hostname-after-rotation' /var/log/nginx/domains/site-alias.test.access.log"
 in_edge 'test -s /var/log/nginx/domains/site-alias.test.error.log.1'
 
-say "Structured hostname records contain numeric visitor byte counters"
+say "Structured hostname records contain numeric visitor byte counters and WebSocket outcomes"
 docker exec -i "${edge}" python3 - <<'PY'
 import json
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -407,6 +432,22 @@ for hostname in ('site-one.test', 'site-alias.test'):
         assert probe['request'].startswith('GET /hostname-access-probe HTTP/')
         assert probe['referer'] == 'https://site-alias.test/from'
         assert probe['client_ip'].endswith(('.0', '::')), probe['client_ip']
+for hostname, expected in (
+    ('ws-direct.test', {'': 2}),
+    ('ws-hop.test', {'BYPASS': 2, '': 1}),
+):
+    sessions = [
+        record
+        for path in root.glob(hostname + '.access.log*')
+        for record in map(json.loads, path.read_text().splitlines())
+        if record['status'] == 101
+    ]
+    assert Counter(record['cache_status'] for record in sessions) == expected, sessions
+    assert len({record['request_id'] for record in sessions}) == len(sessions)
+    for session in sessions:
+        assert session['hostname'] == hostname, session
+        # A session contributes tunnel bytes alongside the response headers.
+        assert session['bytes_sent'] > session['body_bytes_sent'] > 0, session
 for path in root.glob('*.access.log*'):
     assert b'probe-secret' not in path.read_bytes(), path
 PY

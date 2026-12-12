@@ -96,3 +96,32 @@ blitzecdn_nginx_sites:
     visitor_headers:
       connecting_ip: true
       ip_country: true
+  - &websocket_site
+    name: ws-direct-test
+    server_names: [ws-direct.test]
+    origin_host: blitzecdn-websocket-origin
+    ssl_mode: flexible
+    enabled: true
+    certificate_mode: existing
+    certificate_path: /etc/blitzecdn/tls/integration.pem
+    certificate_key_path: /etc/blitzecdn/tls/integration.key
+    cache_enabled: false
+    compression: 'off'
+    firewall:
+      denied_paths: [/blocked/]
+  - <<: *websocket_site
+    name: ws-hop-test
+    server_names: [ws-hop.test]
+    cache_enabled: true
+    cache_level: everything
+    # A host-level TTL override activates the cache capability's origin hop.
+    cache_ttl_overrides: {text/plain: 5m}
+    locations:
+      - rule: uncached
+        path: /uncached/
+        pattern: ^/uncached/
+        redirect: null
+        server_names: [ws-hop.test]
+        variable_scope: path_ws_uncached
+        settings:
+          cache_enabled: false
