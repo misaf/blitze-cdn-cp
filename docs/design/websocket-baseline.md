@@ -96,6 +96,29 @@ connection boundaries, and opens a new connection after a slot is released.
 It also checks handshake rate rejection and confirms ordinary HTTP still
 works at capacity.
 
+## Reloads and shutdowns
+
+A configuration deployment or rollback that reloads Nginx starts new workers
+for new connections. Old workers can continue proxying established sockets
+for up to 20 seconds after they begin retiring. The same worker deadline
+applies to a graceful edge shutdown, including when a deployment or rollback
+replaces the runtime container. Replacement has a window with no listener on
+that edge. The worker deadline also applies to ordinary HTTP requests still in
+flight. Workers use the settings they started with, so the first reload from
+a release without this deadline cannot bound workers from that older release.
+
+A WebSocket still open when the worker deadline expires can drop without a
+WebSocket Close frame. Clients should reconnect with jittered backoff and
+resume application state as appropriate. Heartbeats keep a socket active
+within its upstream idle timeout. They do not extend the worker deadline.
+
+The Ubuntu edge integration holds active WS and WSS sessions across a
+configuration reload and a Compose image replacement. It checks that old
+sessions can still exchange frames during draining, that they close within
+the deadline, and that new workers serve WebSockets during a reload.
+
+## Troubleshooting
+
 For troubleshooting, compare the status returned by the edge and origin for
 the same URL and headers. A successful upgrade returns `101`. For a
 connection that opens and then drops near the read timeout, check the
@@ -114,9 +137,8 @@ Production acceptance still requires:
 - Legacy release upgrade and rollback validation on a staged deployment.
 - IPv6, malformed handshakes, pinned origin connections, and reconnection with
   multiple origins and chained proxies.
-- Tenant-wide resource budgets across derived sites, further abuse and
-  slow-peer coverage, and a bounded drain policy exercised during reload and
-  rollback.
+- Tenant-wide resource budgets across derived sites and further abuse and
+  slow-peer coverage.
 - Directional accounting and observable outcomes with bounded cardinality,
   plus concurrency and churn measurements against documented thresholds.
 - Compatibility probes for Socket.IO and Laravel Reverb and validation on a

@@ -249,11 +249,12 @@ async def hold_connection(
     host: str,
     *,
     tls: ssl.SSLContext | None = None,
+    path: str = "/capacity/socket",
 ) -> ClientConnection:
     scheme = "wss" if tls else "ws"
     connection = await connections.enter_async_context(
         connect(
-            f"{scheme}://{host}/capacity/socket",
+            f"{scheme}://{host}{path}",
             host=address,
             ssl=tls,
             proxy=None,
@@ -264,7 +265,7 @@ async def hold_connection(
             ping_interval=0.25,
         )
     )
-    assert await asyncio.wait_for(connection.recv(), TIMEOUT) == "/capacity/socket"
+    assert await asyncio.wait_for(connection.recv(), TIMEOUT) == path
     return connection
 
 
@@ -319,6 +320,76 @@ async def probe_limits(address: str, certificate: str) -> None:
         await hold_connection(connections, address, "ws-strict-direct.test")
 
 
+async def wait_for_reloaded_worker(
+    connections: AsyncExitStack, address: str, tls: ssl.SSLContext
+) -> ClientConnection:
+    # The config rollout enables HSTS. A 101 with that header identifies the
+    # new worker generation even while old workers still proxy their sockets.
+    async with asyncio.timeout(180):
+        while True:
+            async with AsyncExitStack() as attempt:
+                candidate = await hold_connection(
+                    attempt, address, "ws-direct.test", tls=tls, path="/drain/new"
+                )
+                assert candidate.response is not None
+                if "Strict-Transport-Security" in candidate.response.headers:
+                    await connections.enter_async_context(attempt.pop_all())
+                    return candidate
+            await asyncio.sleep(1)
+
+
+async def wait_for_listener_to_stop(address: str) -> None:
+    async with asyncio.timeout(180):
+        while True:
+            try:
+                _, writer = await asyncio.wait_for(
+                    asyncio.open_connection(address, 80), TIMEOUT
+                )
+            except ConnectionRefusedError:
+                return
+            writer.close()
+            await writer.wait_closed()
+            await asyncio.sleep(0.25)
+
+
+async def probe_drain(address: str, certificate: str, transition: str) -> None:
+    tls = ssl.create_default_context(cafile=certificate)
+    tls.set_alpn_protocols(["http/1.1"])
+    async with AsyncExitStack() as connections:
+        direct = await hold_connection(
+            connections, address, "ws-direct.test", path="/drain/direct"
+        )
+        hopped = await hold_connection(
+            connections, address, "ws-hop.test", tls=tls, path="/drain/hop"
+        )
+        print("Drain sessions ready", flush=True)
+        if transition == "reload":
+            new = await wait_for_reloaded_worker(connections, address, tls)
+        else:
+            await wait_for_listener_to_stop(address)
+            new = None
+
+        # The origin echoes after the transition, proving the old tunnels
+        # are still live. The 250 ms pings keep both hops above their idle
+        # deadline, so inactivity cannot explain the eventual closure.
+        async with asyncio.timeout(26):
+            await asyncio.sleep(2)
+            for connection in (direct, hopped):
+                await connection.send("draining")
+                assert await asyncio.wait_for(connection.recv(), TIMEOUT) == "draining"
+            await asyncio.gather(direct.wait_closed(), hopped.wait_closed())
+
+        if new is not None:
+            message = "new worker still serving"
+            await new.send(message)
+            assert await asyncio.wait_for(new.recv(), TIMEOUT) == message
+            # The two retired connections released their slots in the shared
+            # budget, so a client can reconnect through the same origin hop.
+            await hold_connection(
+                connections, address, "ws-hop.test", tls=tls, path="/drain/reconnect"
+            )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -337,6 +408,10 @@ if __name__ == "__main__":
     limits_command = commands.add_parser("limits")
     limits_command.add_argument("edge_address")
     limits_command.add_argument("certificate")
+    drain_command = commands.add_parser("drain")
+    drain_command.add_argument("edge_address")
+    drain_command.add_argument("certificate")
+    drain_command.add_argument("transition", choices=("reload", "stop"))
     args = parser.parse_args()
     if args.command == "origin":
         asyncio.run(origin(args.port, args.tls_dir))
@@ -348,5 +423,7 @@ if __name__ == "__main__":
         asyncio.run(
             probe_tls(args.edge_address, args.edge_certificate, args.origin_root)
         )
-    else:
+    elif args.command == "limits":
         asyncio.run(probe_limits(args.edge_address, args.certificate))
+    else:
+        asyncio.run(probe_drain(args.edge_address, args.certificate, args.transition))

@@ -3,6 +3,8 @@
 include {{ blitzecdn_edge_runtime.paths.modules_conf }};
 user nginx;
 worker_processes auto;
+# Bound the lifetime of active connections in workers retiring on reload or QUIT.
+worker_shutdown_timeout 20s;
 worker_rlimit_nofile {{ blitzecdn_edge_runtime.nofile }};
 error_log {{ blitzecdn_edge_runtime.paths.logs }}/error.log warn;
 pid /var/run/nginx.pid;

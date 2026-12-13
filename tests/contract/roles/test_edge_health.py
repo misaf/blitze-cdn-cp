@@ -269,7 +269,10 @@ def test_the_edge_stops_gracefully():
     edge = render_compose()["services"]["edge"]
     assert edge["stop_signal"] == "SIGQUIT"
     grace = str(edge["stop_grace_period"])
-    assert grace.endswith("s") and int(grace[:-1]) >= 10, grace
+    nginx = (ROLE_DIR / "templates/nginx.conf.j2").read_text(encoding="utf-8")
+    timeout = re.search(r"^worker_shutdown_timeout ([1-9]\d*)s;$", nginx, re.M)
+    assert timeout is not None
+    assert grace.endswith("s") and int(grace[:-1]) > int(timeout[1]), grace
 
     # And the image agrees, for a `docker stop` outside Compose.
     dockerfile = EDGE_DOCKERFILE.read_text(encoding="utf-8")

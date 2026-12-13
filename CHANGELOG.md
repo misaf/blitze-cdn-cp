@@ -18,6 +18,11 @@ and refuses to run while it is empty. Numbers in parentheses are pull requests.
 - Configure WebSocket handshakes and idle timeouts per zone or hostname through
   the API and CLI. Existing sites inherit the current proxy behavior.
 
+### Changed
+
+- Give retiring edge workers up to 20 seconds to finish active connections,
+  including WebSockets, during configuration reloads and graceful shutdowns.
+
 ## [7.0.1] - 2026-11-14
 
 ### Changed
