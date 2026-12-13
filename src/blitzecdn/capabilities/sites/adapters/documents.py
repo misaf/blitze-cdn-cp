@@ -11,5 +11,5 @@ from blitzecdn.core.domain.site import CdnSite
 
 def serving_document(value: Domain | CdnSite) -> dict[str, Any]:
     return value.policy.settings(mode="json") | value.model_dump(
-        mode="json", exclude={"policy"}
+        mode="json", exclude={"policy", "zone_name"}
     )

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from support.certificates import certificate_control_plane
 from support.control_plane import (
     ControlPlane,
@@ -160,13 +161,15 @@ def test_websocket_timeout_is_compiled_for_both_hops_without_changing_http(
     assert "proxy_read_timeout 45s;" not in direct
 
 
+@pytest.mark.parametrize("zone_limit", [0, 5])
 def test_websocket_budgets_are_bound_at_ingress_and_share_the_security_rate_phase(
-    settings, tmp_path
+    settings, tmp_path, zone_limit
 ):
     configured = with_capability_settings(
         settings,
         websocket_edge_max_connections=12,
         websocket_site_max_connections=3,
+        websocket_zone_max_connections=zone_limit,
         websocket_handshakes_per_minute=90,
     )
     control = build_application(
@@ -179,6 +182,8 @@ def test_websocket_budgets_are_bound_at_ingress_and_share_the_security_rate_phas
         cache_ttl_overrides={"text/plain": "1m"},
         rate_limit={"rate": "30r/m", "status": 503},
     )
+    sibling = seed_site(control, name="example-com--api", record="api", ssl_mode="off")
+    other = seed_site(control, name="example-org", domain="example.org", ssl_mode="off")
 
     bundle = _assert_parity(control, tmp_path)
     limits = bundle.files["nginx/conf.d/blitzecdn-feature-websocket-http.conf"].decode()
@@ -190,6 +195,18 @@ def test_websocket_budgets_are_bound_at_ingress_and_share_the_security_rate_phas
     hop, visitor = site.split("    server_name cdn.example.com;", 1)
     assert "set $blitzecdn_websocket_site" not in hop
     assert "set $blitzecdn_websocket_site example-com;" in visitor
+    assert "set $blitzecdn_websocket_zone" not in hop
+    sibling_text = bundle.files[f"nginx/sites-available/{sibling.name}.conf"].decode()
+    other_text = bundle.files[f"nginx/sites-available/{other.name}.conf"].decode()
+    if zone_limit:
+        assert "limit_conn blitzecdn_ws_zone 5;" in limits
+        assert "set $blitzecdn_websocket_zone example.com;" in visitor
+        assert "set $blitzecdn_websocket_zone example.com;" in sibling_text
+        assert "set $blitzecdn_websocket_zone example.org;" in other_text
+    else:
+        assert "blitzecdn_ws_zone" not in limits
+        for site_text in (visitor, sibling_text, other_text):
+            assert "set $blitzecdn_websocket_zone" not in site_text
     block = visitor.split("    location / {", 1)[1].split("\n    }", 1)[0]
     assert "limit_req zone=blitzecdn_ws_handshake " in block
     assert "limit_req zone=blitzecdn_rate_30rm " in block

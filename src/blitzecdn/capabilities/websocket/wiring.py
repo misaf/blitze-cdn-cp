@@ -10,6 +10,7 @@ def websocket_rendering(config: WebSocketConfig) -> FeatureRendering[CdnSite]:
         limits = {
             "blitzecdn_websocket_edge_max_connections": config.edge_max_connections,
             "blitzecdn_websocket_site_max_connections": config.site_max_connections,
+            "blitzecdn_websocket_zone_max_connections": config.zone_max_connections,
             "blitzecdn_websocket_handshakes_per_minute": config.handshakes_per_minute,
         }
         if config.idle_timeout_seconds:

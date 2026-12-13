@@ -34,6 +34,16 @@ class WebSocketConfig(ConfigurationModel):
             "Zero disables this limit."
         ),
     )
+    zone_max_connections: int = Field(
+        default=512,
+        alias="BLITZE_WEBSOCKET_ZONE_MAX_CONNECTIONS",
+        ge=0,
+        le=65535,
+        description=(
+            "Concurrent WebSocket requests across a DNS zone's sites on each edge. "
+            "Zero disables this limit."
+        ),
+    )
     handshakes_per_minute: int = Field(
         default=600,
         alias="BLITZE_WEBSOCKET_HANDSHAKES_PER_MINUTE",

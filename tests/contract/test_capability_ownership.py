@@ -61,7 +61,14 @@ _CAPABILITY_POLICIES = {
 
 #: Fields on the site model that belong to no capability policy because they
 #: are the site's *identity* rather than its configuration.
-_SITE_IDENTITY = {"name", "server_names", "origin_host", "enabled", "locations"}
+_SITE_IDENTITY = {
+    "name",
+    "zone_name",
+    "server_names",
+    "origin_host",
+    "enabled",
+    "locations",
+}
 
 
 def _owned_fields() -> dict[str, str]:
@@ -122,6 +129,7 @@ def test_every_edge_visible_setting_reaches_the_nginx_template():
     """
     site = CdnSite(
         name="alpha",
+        zone_name="example.com",
         server_names=("alpha.example.com",),
         origin_host="198.51.100.10",
     )

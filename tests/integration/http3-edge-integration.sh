@@ -534,10 +534,11 @@ for log in /var/log/nginx/domains/ws-strict-direct.test.error.log /var/log/nginx
   done
 done
 
-say "WebSocket budgets isolate sites and account for each visitor connection once"
+say "WebSocket budgets isolate zones and account for each visitor connection once"
 docker exec "${websocket_origin}" python /probe.py limits "${edge_ip}" /harness/websocket-edge.pem
 in_edge 'grep -F "blitzecdn_ws_site" /var/log/nginx/domains/ws-direct.test.error.log | grep -qF "/capacity/site-limit"'
-in_edge 'grep -F "blitzecdn_ws_edge" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/edge-limit"'
+in_edge 'grep -F "blitzecdn_ws_zone" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/zone-limit"'
+in_edge 'grep -F "blitzecdn_ws_edge" /var/log/nginx/domains/ws-strict-direct.test.error.log | grep -qF "/capacity/edge-limit"'
 in_edge 'grep -F "blitzecdn_ws_handshake" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/handshake-rate"'
 
 say "WebSocket reconnections survive origin loss on both proxy routes"

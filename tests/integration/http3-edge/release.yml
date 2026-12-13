@@ -18,6 +18,7 @@ blitzecdn_nginx_allow_empty_sites: false
 # Exercise native edge and site sharing with a few sockets.
 blitzecdn_websocket_edge_max_connections: 3
 blitzecdn_websocket_site_max_connections: 2
+blitzecdn_websocket_zone_max_connections: 2
 blitzecdn_websocket_handshakes_per_minute: 60
 # One switch for the QUIC listener, the UDP/443 firewall rule and the deploy's
 # own listener check.
@@ -102,6 +103,7 @@ blitzecdn_nginx_sites:
       ip_country: true
   - &websocket_site
     name: ws-direct-test
+    zone_name: sample.test
     server_names: [ws-direct.test, ws-direct-alias.test]
     origin_host: blitzecdn-websocket-origin
     ssl_mode: flexible
@@ -116,6 +118,7 @@ blitzecdn_nginx_sites:
       denied_paths: [/blocked/]
   - <<: *websocket_site
     name: ws-hop-test
+    zone_name: sample.test
     server_names: [ws-hop.test]
     cache_enabled: true
     cache_level: everything
@@ -138,11 +141,13 @@ blitzecdn_nginx_sites:
     websocket_enabled: false
   - <<: *websocket_site
     name: ws-strict-direct-test
+    zone_name: independent.test
     server_names: [ws-strict-direct.test]
     ssl_mode: full_strict
     origin_sni: ws-origin.test
   - <<: *websocket_site
     name: ws-strict-hop-test
+    zone_name: independent.test
     server_names: [ws-strict-hop.test]
     ssl_mode: full_strict
     origin_sni: ws-origin.test
@@ -151,10 +156,12 @@ blitzecdn_nginx_sites:
     cache_ttl_overrides: {text/plain: 5m}
   - <<: *websocket_site
     name: ws-pool-direct-test
+    zone_name: pool.test
     server_names: [ws-pool-direct.test]
     origin_host: blitzecdn-websocket-pool
   - <<: *websocket_site
     name: ws-pool-hop-test
+    zone_name: pool.test
     server_names: [ws-pool-hop.test]
     origin_host: blitzecdn-websocket-pool
     cache_enabled: true

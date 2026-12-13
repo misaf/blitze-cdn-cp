@@ -221,6 +221,7 @@ def _derive(
                         {
                             **policy.model_dump(),
                             "name": name,
+                            "zone_name": zone_name,
                             "server_names": server_names,
                             "origin_host": origin,
                             "locations": _locations(policy, path_rules, server_names),

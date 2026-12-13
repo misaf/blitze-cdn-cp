@@ -304,6 +304,7 @@ async def hold_connection(
 
 async def probe_limits(address: str, certificate: str) -> None:
     direct, alias, hopped = "ws-direct.test", "ws-direct-alias.test", "ws-hop.test"
+    independent = "ws-strict-direct.test"
     tls = ssl.create_default_context(cafile=certificate)
     tls.set_alpn_protocols(["http/1.1"])
     async with AsyncExitStack() as connections:
@@ -315,16 +316,22 @@ async def probe_limits(address: str, certificate: str) -> None:
             ORIGIN,
             HTTPStatus.TOO_MANY_REQUESTS,
         )
-        # Another site's origin hop still has room and consumes one edge slot.
-        await hold_connection(connections, address, hopped)
         await rejected(
-            f"ws://{hopped}/capacity/edge-limit",
+            f"ws://{hopped}/capacity/zone-limit",
+            address,
+            ORIGIN,
+            HTTPStatus.TOO_MANY_REQUESTS,
+        )
+        await hold_connection(connections, address, independent)
+        await rejected(
+            f"ws://{independent}/capacity/edge-limit",
             address,
             ORIGIN,
             HTTPStatus.TOO_MANY_REQUESTS,
         )
         await asyncio.to_thread(cached_http, address, direct, "/capacity/http", None)
         await asyncio.to_thread(cached_http, address, hopped, "/capacity/http", "MISS")
+        # Closing the direct session frees a zone slot for the internal-hop site.
         await first.close()
         await hold_connection(connections, address, hopped)
 
@@ -350,7 +357,7 @@ async def probe_limits(address: str, certificate: str) -> None:
     else:
         raise AssertionError("no handshake was rate-limited")
     async with AsyncExitStack() as connections:
-        await hold_connection(connections, address, "ws-strict-direct.test")
+        await hold_connection(connections, address, independent)
 
 
 async def probe_failover(address: str, certificate: str, route: str) -> None:
@@ -409,11 +416,16 @@ async def wait_for_reloaded_worker(
 ) -> ClientConnection:
     # The config rollout enables HSTS. A 101 with that header identifies the
     # new worker generation even while old workers still proxy their sockets.
+    # Probe a separate zone so the two draining sessions can keep their slots.
     async with asyncio.timeout(180):
         while True:
             async with AsyncExitStack() as attempt:
                 candidate = await hold_connection(
-                    attempt, address, "ws-direct.test", tls=tls, path="/drain/new"
+                    attempt,
+                    address,
+                    "ws-strict-direct.test",
+                    tls=tls,
+                    path="/drain/new",
                 )
                 assert candidate.response is not None
                 if "Strict-Transport-Security" in candidate.response.headers:

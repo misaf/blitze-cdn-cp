@@ -24,7 +24,7 @@ def site_to_ansible(site: CdnSite) -> dict[str, Any]:
     the anchored regex :func:`~blitzecdn.core.domain.paths.path_pattern` builds,
     which the template renders as given rather than spelling the rule again.
     """
-    document = serving_document(site)
+    document = {**serving_document(site), "zone_name": site.zone_name}
     document = {name: value for name, value in document.items() if value is not None}
     for field, value in site.policy.settings().items():
         if isinstance(value, OmittedWhenEmpty) and value.empty:

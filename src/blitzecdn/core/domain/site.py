@@ -23,6 +23,8 @@ class CdnSite(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: VirtualHostName
+    #: The delegated DNS zone, when this host was derived from zone records.
+    zone_name: Hostname | None = None
     policy: SitePolicy = Field(default_factory=SitePolicy)
     #: The hostnames this host answers on. Empty is legal and renders no server
     #: block.
