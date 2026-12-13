@@ -50,7 +50,8 @@ def contributed_roles() -> dict[str, Path]:
     roles = {
         f"{contribution.feature}:{directory.name}": directory
         for contribution in features.ansible_contributions()
-        for directory in sorted(contribution.roles_path.iterdir())
+        if (path := contribution.roles_path) is not None
+        for directory in sorted(path.iterdir())
         if directory.is_dir()
     }
     assert roles, "no capability contributes an Ansible role"

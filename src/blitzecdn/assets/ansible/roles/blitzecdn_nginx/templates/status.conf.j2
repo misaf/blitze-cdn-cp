@@ -19,6 +19,10 @@ server {
         stub_status;
     }
 
+{% for resource in blitzecdn_nginx_resources.status | default([]) %}
+{{ lookup('ansible.builtin.template', resource.template) }}
+{% endfor %}
+
     # 444 rather than 404, so a scan cannot tell this port from a closed one.
     location / {
         return 444;

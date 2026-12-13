@@ -132,6 +132,8 @@ def _capability_defaults() -> dict[str, Any]:
     """
     defaults: dict[str, Any] = {}
     for contribution in BUILTIN_REGISTRY.ansible_contributions():
+        if contribution.roles_path is None:
+            continue
         for role in sorted(contribution.roles_path.iterdir()):
             if (role / "defaults/main.yml").is_file():
                 defaults |= defaults_of(role)

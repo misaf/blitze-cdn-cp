@@ -3,6 +3,7 @@ reveals about itself to visitors."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from support.contracts import role_defaults
@@ -118,12 +119,16 @@ def test_a_spoofed_bz_header_is_replaced_in_every_state():
         rendered = render_site(
             _with_visitor_headers(**headers), blitzecdn_edge_geoip_enabled=True
         )
-        for header in ("BZ-Connecting-IP", "BZ-IPCountry"):
-            # Once per server block: the HTTP listeners, and no TLS here.
-            emitted = rendered.count(f"proxy_set_header {header} ")
-            assert emitted == len(runtime_contract("listeners", "http")), (
-                f"{header} is not written on every listener for {headers}"
+        for variant in ("", "alternate_"):
+            locations = re.findall(
+                rf"location @blitzecdn_{variant}upstream \{{(.*?)\n    \}}",
+                rendered,
+                re.S,
             )
+            assert len(locations) == len(runtime_contract("listeners", "http"))
+            for location in locations:
+                for header in ("BZ-Connecting-IP", "BZ-IPCountry"):
+                    assert location.count(f"proxy_set_header {header} ") == 1
 
 
 def test_visitor_headers_never_reach_the_cache_key():

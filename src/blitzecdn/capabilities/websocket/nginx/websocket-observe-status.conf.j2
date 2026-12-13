@@ -1,0 +1,8 @@
+    location = /websocket_metrics {
+{% for source in blitzecdn_nginx_status_allow %}
+        allow {{ source }};
+{% endfor %}
+        deny all;
+        js_content blitzecdn_websocket_observe.metrics;
+        js_periodic blitzecdn_websocket_observe.refresh interval=5s worker_affinity=all;
+    }

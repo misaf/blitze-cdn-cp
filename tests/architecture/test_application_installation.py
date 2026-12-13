@@ -79,7 +79,8 @@ print(json.dumps({
      if item.metadata["Name"].startswith("blitzecdn")
  ),
  "capabilities": sorted(registry.capabilities),
- "roles": [str(item.roles_path) for item in registry.ansible_contributions()],
+ "roles": [str(item.roles_path) for item in registry.ansible_contributions()
+           if item.roles_path is not None],
  "templates": [str(item.templates_path) for item in registry.nginx_contributions()],
 }))
 """,

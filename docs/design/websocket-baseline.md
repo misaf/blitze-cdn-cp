@@ -156,7 +156,7 @@ Production acceptance still requires:
 - Legacy release upgrade and rollback validation on a staged deployment.
 - IPv6, malformed handshakes, and reconnection through external chained proxies.
 - Further abuse and slow-peer coverage.
-- Observable active sessions and handshake outcomes with bounded cardinality,
-  plus concurrency and churn measurements against documented thresholds.
+- Session duration and disconnect signals, plus concurrency and churn
+  measurements against documented thresholds.
 - Compatibility probes for Socket.IO and Laravel Reverb and validation on a
   staged deployment before announcing production support.

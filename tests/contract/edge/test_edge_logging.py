@@ -37,8 +37,12 @@ def test_each_hostname_has_its_own_logs_on_every_listener(mode):
             assert f"access_log {path}.access.log blitzecdn_json;" in block
             assert f"error_log {path}.error.log warn;" in block
             assert block.count("/domains/") == 2
-            # The hostname file is the only request log; Docker gets errors only.
-            assert block.count("\n    access_log ") == 1
+            # The condition runs telemetry without writing a second request log.
+            assert (
+                "access_log /dev/null combined if=$blitzecdn_websocket_observe_log;"
+                in block
+            )
+            assert block.count("\n    access_log ") == 2
             assert "error_log /dev/stderr warn;" in block
             assert block.count("\n    server_name ") == 1
 
@@ -47,7 +51,10 @@ def test_disabling_access_logs_keeps_hostname_error_logs():
     site = site_to_ansible(mode_site(SslMode.OFF, False))
     rendered = render_site(site, blitzecdn_nginx_access_log_enabled=False)
     for block in rendered.split("server {")[1:]:
-        assert "access_log off;" in block
+        assert (
+            "access_log /dev/null combined if=$blitzecdn_websocket_observe_log;"
+            in block
+        )
         assert ".access.log" not in block
         assert "access_log /dev/stdout" not in block
         assert (

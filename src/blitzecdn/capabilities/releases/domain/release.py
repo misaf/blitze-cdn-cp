@@ -32,9 +32,9 @@ __all__ = [
     "UnservableReleaseError",
 ]
 
-#: Bumped when identical inputs would compile to a different artifact; part of
-#: the digest so a compiler change never leaves an old release looking current.
-COMPILER_VERSION = 4
+#: Bumped when identical inputs produce different artifacts or edge
+#: configuration, so preparation records a new bundle for existing edges.
+COMPILER_VERSION = 5
 
 #: The one artifact today, by name. In the domain because the deployment
 #: service asks for it across capabilities.

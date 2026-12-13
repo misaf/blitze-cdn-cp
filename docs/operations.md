@@ -105,6 +105,9 @@ trail kept longer belongs off the controller.
 
 ## Prometheus
 
+For live WebSocket sessions and handshake outcomes, scrape the
+[WebSocket metrics endpoint on each edge](edge-capacity.md#websocket-metrics).
+
 The existing authenticated `GET /metrics` endpoint retains its edge, site and
 deployment metrics and adds:
 

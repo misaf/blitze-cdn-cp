@@ -451,12 +451,15 @@ async def wait_for_listener_to_stop(address: str) -> None:
 async def probe_drain(address: str, certificate: str, transition: str) -> None:
     tls = ssl.create_default_context(cafile=certificate)
     tls.set_alpn_protocols(["http/1.1"])
+    # The Strict sites inherit the HTTP timeout. Exercise their active-session
+    # accounting during replacement and keep the short-timeout sites for reload.
+    prefix = "ws-strict-" if transition == "stop" else "ws-"
     async with AsyncExitStack() as connections:
         direct = await hold_connection(
-            connections, address, "ws-direct.test", path="/drain/direct"
+            connections, address, f"{prefix}direct.test", path="/drain/direct"
         )
         hopped = await hold_connection(
-            connections, address, "ws-hop.test", tls=tls, path="/drain/hop"
+            connections, address, f"{prefix}hop.test", tls=tls, path="/drain/hop"
         )
         print("Drain sessions ready", flush=True)
         if transition == "reload":

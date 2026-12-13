@@ -228,7 +228,7 @@ def test_features_shows_a_settings_value_and_only_a_secrets_presence(
 
 
 def test_ansible_roles_path_is_what_a_deployment_would_resolve():
-    """Core's roles first, then each contributor's, by feature name.
+    """Core's roles first, then contributors with role directories, by feature name.
 
     Computed by the same function the composition root calls.
     """
@@ -246,6 +246,7 @@ def test_ansible_roles_path_is_what_a_deployment_would_resolve():
     expected = [
         str(item.roles_path)
         for item in sorted(contributions, key=lambda item: item.feature)
+        if item.roles_path is not None
     ]
     assert entries[1:] == list(dict.fromkeys(expected))
 

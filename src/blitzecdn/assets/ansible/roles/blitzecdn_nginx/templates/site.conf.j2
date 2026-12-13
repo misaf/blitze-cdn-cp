@@ -5,13 +5,13 @@
 {% if ':' in origin_host and not origin_host.startswith('[') %}{% set origin_host = '[' ~ origin_host ~ ']' %}{% endif %}
 {% set max_upload_size = item.max_upload_size | default('100m') %}
 {# `scope`: the host, or a path rule's merged scope. See docs/design/path-rules.md. #}
-{% macro fragments(context, listener_port, visitor_scheme, redirect_https=false, first_hostname=true, scope=none, proxy_variant=false) %}
+{% macro fragments(context, listener_port, visitor_scheme, redirect_https=false, first_hostname=true, scope=none, proxy_variant=false, visitor_proxy=false) %}
 {% for resource in blitzecdn_nginx_resources[context] | default([]) %}
-{{ lookup('ansible.builtin.template', resource.template, template_vars={'site': item if scope is none else scope, 'listener_port': listener_port, 'visitor_scheme': visitor_scheme, 'redirect_https': redirect_https, 'default_server': false, 'first_hostname': first_hostname, 'proxy_variant': proxy_variant}) }}
+{{ lookup('ansible.builtin.template', resource.template, template_vars={'site': item if scope is none else scope, 'listener_port': listener_port, 'visitor_scheme': visitor_scheme, 'redirect_https': redirect_https, 'default_server': false, 'first_hostname': first_hostname, 'proxy_variant': proxy_variant, 'visitor_proxy': visitor_proxy}) }}
 {% endfor %}
 {% endmacro %}
-{% macro proxy_options(listener_port, visitor_scheme, variant=false) %}
-{% set options = fragments('proxy', listener_port, visitor_scheme, proxy_variant=variant) | trim %}
+{% macro proxy_options(listener_port, visitor_scheme, variant=false, visitor=false) %}
+{% set options = fragments('proxy', listener_port, visitor_scheme, proxy_variant=variant, visitor_proxy=visitor) | trim %}
 {% if options %}
         {{ options }}
 {% else %}
@@ -85,7 +85,7 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
 {% if not hop %}
 {{ origin_tls(origin) }}
 {% endif %}
-{{ proxy_options(listener_port, visitor_scheme, variant) }}
+{{ proxy_options(listener_port, visitor_scheme, variant, visitor=true) }}
 {% if secure and blitzecdn_nginx_hsts_enabled %}
         add_header Strict-Transport-Security "max-age={{ blitzecdn_nginx_hsts_max_age }}" always;
 {% endif %}
@@ -114,6 +114,17 @@ blitzecdn_origin_{{ item.name }}_{{ origin | replace(':', '_') }}
         add_header Cache-Control "no-store" always;
         return 404;
     }
+{% endmacro %}
+{% macro visitor_logs(log_name, listener_port, visitor_scheme) %}
+{% set hooks = fragments('visitor_log', listener_port, visitor_scheme) | trim %}
+{% if blitzecdn_nginx_access_log_enabled | bool %}
+    access_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/{{ log_name }}.access.log {{ blitzecdn_nginx_log_format_name }};
+{% elif not hooks %}
+    access_log off;
+{% endif %}
+{% if hooks %}
+    {{ hooks }}
+{% endif %}
 {% endmacro %}
 {# Regex, never prefix: first path rule wins. See docs/design/path-rules.md. #}
 {% macro path_locations(listener_port, visitor_scheme, hostname) %}
@@ -275,11 +286,7 @@ server {
     client_max_body_size {{ max_upload_size }};
     error_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/{{ log_name }}.error.log warn;
     error_log /dev/stderr warn;
-{% if blitzecdn_nginx_access_log_enabled | bool %}
-    access_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/{{ log_name }}.access.log {{ blitzecdn_nginx_log_format_name }};
-{% else %}
-    access_log off;
-{% endif %}
+{{ visitor_logs(log_name, port, 'http') }}
 {{ fragments('server', port, 'http', tls and (item.always_use_https | default(false)), first_hostname) }}
     location ^~ /.well-known/acme-challenge/ {
         root {{ blitzecdn_edge_runtime.paths.acme }};
@@ -300,11 +307,7 @@ server {
     client_max_body_size {{ max_upload_size }};
     error_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/{{ log_name }}.error.log warn;
     error_log /dev/stderr warn;
-{% if blitzecdn_nginx_access_log_enabled | bool %}
-    access_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/{{ log_name }}.access.log {{ blitzecdn_nginx_log_format_name }};
-{% else %}
-    access_log off;
-{% endif %}
+{{ visitor_logs(log_name, port, 'https') }}
 {{ fragments('server', port, 'https', first_hostname=first_hostname) }}
     ssl_certificate {{ item.certificate_path }};
     ssl_certificate_key {{ item.certificate_key_path }};
