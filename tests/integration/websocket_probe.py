@@ -416,11 +416,16 @@ async def wait_for_reloaded_worker(
 ) -> ClientConnection:
     # The config rollout enables HSTS. A 101 with that header identifies the
     # new worker generation even while old workers still proxy their sockets.
+    # Probe a separate zone so the two draining sessions can keep their slots.
     async with asyncio.timeout(180):
         while True:
             async with AsyncExitStack() as attempt:
                 candidate = await hold_connection(
-                    attempt, address, "ws-direct.test", tls=tls, path="/drain/new"
+                    attempt,
+                    address,
+                    "ws-strict-direct.test",
+                    tls=tls,
+                    path="/drain/new",
                 )
                 assert candidate.response is not None
                 if "Strict-Transport-Security" in candidate.response.headers:
