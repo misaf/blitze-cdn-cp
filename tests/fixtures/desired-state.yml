@@ -35,6 +35,7 @@ blitzecdn_nginx_sites:
     server_names:
       - cdn.example.com
     origin_host: 198.51.100.20
+    zone_name: example.com
   - visitor_headers:
       connecting_ip: true
       ip_country: false
@@ -86,7 +87,9 @@ blitzecdn_nginx_sites:
     server_names:
       - static.example.com
     origin_host: 192.0.2.10
+    zone_name: example.com
 blitzecdn_websocket_edge_max_connections: 1024
 blitzecdn_websocket_handshakes_per_minute: 600
 blitzecdn_websocket_site_max_connections: 256
-blitzecdn_release_digest: bcd335d17141e4c4444049559af0a67ebd6a7717308f2ea252131b825d1d0a6a
+blitzecdn_websocket_zone_max_connections: 512
+blitzecdn_release_digest: 29658b9ddf7308b2d206c60c2146d9366c889db3778a663303f58d87385f3442

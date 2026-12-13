@@ -27,7 +27,7 @@ _DISTRIBUTION = frozenset(
 
 
 def test_every_emitted_key_belongs_to_the_site_or_its_composed_policy(desired_state):
-    owned = _IDENTITY | set(SitePolicy.setting_fields()) | _DISTRIBUTION
+    owned = _IDENTITY | {"zone_name"} | set(SitePolicy.setting_fields()) | _DISTRIBUTION
     for site in desired_state["blitzecdn_nginx_sites"]:
         unowned = set(site) - owned
         assert not unowned, f"CdnSite emits {sorted(unowned)}, which nothing owns"

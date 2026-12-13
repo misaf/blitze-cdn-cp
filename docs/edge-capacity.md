@@ -53,14 +53,17 @@ release after changing them.
 | Setting | Default | Scope |
 | --- | ---: | --- |
 | `BLITZE_WEBSOCKET_EDGE_MAX_CONNECTIONS` | 1024 | Concurrent WebSocket requests across the edge |
+| `BLITZE_WEBSOCKET_ZONE_MAX_CONNECTIONS` | 512 | Concurrent WebSocket requests shared by every derived site of one DNS zone on the edge |
 | `BLITZE_WEBSOCKET_SITE_MAX_CONNECTIONS` | 256 | Concurrent WebSocket requests for each derived site on the edge |
 | `BLITZE_WEBSOCKET_HANDSHAKES_PER_MINUTE` | 600 | Upgrade attempts per client address and derived site on the edge, with a burst allowance of 20 |
 
-Set a value to `0` to disable that limit. The site budget applies uniformly to
-each derived site. Aliases, listeners and proxied paths of the same site share
-its counters. Workers share counters through Nginx memory zones. Different
-edges enforce their own budgets. A zone that serves multiple derived sites
-therefore has multiple site buckets on each edge.
+Set a value to `0` to disable that limit. Each site has its own budget and
+also shares its DNS zone's budget with sibling sites, including sites split
+by hostname rules or origins. Aliases, listeners and proxied paths of the
+same site share its counters. Workers share counters through Nginx shared
+memory. Each edge enforces its own budgets. A legacy release without zone
+identity continues to apply the limits defined in that release. Compile and
+deploy a new release to apply the zone budget.
 
 An upgrade counts from ingress through the end of the session. Ordinary HTTP
 uses the original visitor limits. The internal origin hop consumes no extra
@@ -70,7 +73,7 @@ limits also apply to the handshake.
 
 Rejections normally return HTTP 429. A site's explicit request-rate status
 also applies to its WebSocket rate rejections. The edge error log identifies
-the rejecting zone as `blitzecdn_ws_edge`, `blitzecdn_ws_site`, or
+the rejecting zone as `blitzecdn_ws_edge`, `blitzecdn_ws_zone`, `blitzecdn_ws_site`, or
 `blitzecdn_ws_handshake`. These limits count requests that have supplied a
 complete HTTP header, including upgrade attempts the origin later rejects.
 

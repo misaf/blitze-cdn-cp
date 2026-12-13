@@ -91,8 +91,10 @@ intermediate signed by the test root in the edge image's system trust store.
 Wrong certificate names, untrusted certificates, and omitted intermediates
 produce HTTP 502 and certificate-specific errors on each route.
 
-The budget probe holds sockets across aliases and sites, checks both shared
-connection boundaries, and opens a new connection after a slot is released.
+The budget probe holds sockets across aliases and sites, checks site, zone
+and edge limits, and opens a connection on a sibling site after a slot is
+released. A site in a different DNS zone has capacity while the first zone
+is full.
 It also checks handshake rate rejection and confirms ordinary HTTP still
 works at capacity.
 
@@ -153,8 +155,7 @@ Production acceptance still requires:
 
 - Legacy release upgrade and rollback validation on a staged deployment.
 - IPv6, malformed handshakes, and reconnection through external chained proxies.
-- Tenant-wide resource budgets across derived sites and further abuse and
-  slow-peer coverage.
+- Further abuse and slow-peer coverage.
 - Observable active sessions and handshake outcomes with bounded cardinality,
   plus concurrency and churn measurements against documented thresholds.
 - Compatibility probes for Socket.IO and Laravel Reverb and validation on a
