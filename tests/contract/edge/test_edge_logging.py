@@ -89,7 +89,10 @@ def _apply_map(entries: list[tuple[str, str]], value: str) -> str:
 
 
 @pytest.mark.parametrize("bytes_sent", [0, 1234, 2**53 + 1])
-def test_hostname_json_records_have_numeric_counters_and_actual_hostnames(bytes_sent):
+@pytest.mark.parametrize("websocket", [False, True])
+def test_hostname_json_records_have_numeric_counters_and_actual_hostnames(
+    bytes_sent, websocket
+):
     rendered = _http_conf(
         blitzecdn_nginx_log_query_strings=True, blitzecdn_nginx_log_client_ip="full"
     )
@@ -103,7 +106,9 @@ def test_hostname_json_records_have_numeric_counters_and_actual_hostnames(bytes_
         "server_name": "*.example.com",
         "bytes_sent": bytes_sent,
         "body_bytes_sent": max(bytes_sent - 100, 0),
-        "status": 200,
+        "blitzecdn_log_websocket": websocket,
+        "blitzecdn_log_websocket_upstream_bytes": bytes_sent if websocket else None,
+        "status": 101 if websocket else 200,
         "request_time": 0.125,
         "remote_addr": "2001:db8::1",
         "request": 'GET /path?q="quoted" HTTP/2.0',
@@ -114,7 +119,7 @@ def test_hostname_json_records_have_numeric_counters_and_actual_hostnames(bytes_
         "http_user_agent": 'client "quoted" \\ newline\nnext',
     }
     encoded = {
-        key: json.dumps(value)[1:-1] if isinstance(value, str) else str(value)
+        key: json.dumps(value)[1:-1] if isinstance(value, str) else json.dumps(value)
         for key, value in variables.items()
     }
     line = Template(record).substitute(encoded)
@@ -127,6 +132,12 @@ def test_hostname_json_records_have_numeric_counters_and_actual_hostnames(bytes_
     assert result["bytes_sent"] == bytes_sent
     assert type(result["bytes_sent"]) is int
     assert type(result["body_bytes_sent"]) is int
+    assert result["websocket"] is websocket
+    if websocket:
+        assert type(result["websocket_upstream_bytes"]) is int
+        assert result["websocket_upstream_bytes"] == bytes_sent
+    else:
+        assert result["websocket_upstream_bytes"] is None
     assert type(result["status"]) is int
     assert result["request_time"] == 0.125
     assert result["upstream_response_time"] == "-"
@@ -183,7 +194,8 @@ def test_full_logging_keeps_raw_fields_and_renders_no_redaction_maps():
     assert '"request":"$request"' in record
     assert '"client_ip":"$remote_addr"' in record
     assert '"referer":"$http_referer"' in record
-    assert "$blitzecdn_log_" not in rendered
+    for field in ("path", "client_ip", "referer"):
+        assert f"$blitzecdn_log_{field}" not in rendered
 
 
 def test_log_formats_follow_the_configured_name_and_access_logging_switch():

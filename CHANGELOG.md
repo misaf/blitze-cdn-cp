@@ -12,6 +12,9 @@ and refuses to run while it is empty. Numbers in parentheses are pull requests.
 
 ### Added
 
+- Report completed WebSocket sessions and upstream and downstream bytes in
+  hourly traffic usage and site analytics.
+
 - Limit concurrent WebSocket requests per edge and per derived site, and rate
   limit WebSocket handshakes per client and site using configurable defaults.
 

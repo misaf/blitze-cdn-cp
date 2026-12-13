@@ -52,6 +52,14 @@ _STATUS_COLUMNS = {
     StatusClass.CLIENT_ERROR: "status_4xx",
     StatusClass.SERVER_ERROR: "status_5xx",
 }
+_USAGE_COLUMNS = (
+    "requests",
+    "bytes_sent",
+    "body_bytes_sent",
+    "websocket_sessions",
+    "websocket_upstream_bytes",
+    "websocket_downstream_bytes",
+)
 
 
 class TrafficStore:
@@ -291,7 +299,7 @@ class TrafficStore:
                 )
             )
         else:
-            _add(row, bucket, ("requests", "bytes_sent", "body_bytes_sent"))
+            _add(row, bucket, _USAGE_COLUMNS)
             for column, count in statuses.items():
                 _increase(row, column, count)
         session.flush()
@@ -343,6 +351,9 @@ class TrafficStore:
             requests=row.requests,
             bytes_sent=row.bytes_sent,
             body_bytes_sent=row.body_bytes_sent,
+            websocket_sessions=row.websocket_sessions,
+            websocket_upstream_bytes=row.websocket_upstream_bytes,
+            websocket_downstream_bytes=row.websocket_downstream_bytes,
             cache=outcomes[(row.edge, row.hostname, row.hour)],
             status={
                 status: getattr(row, column)
@@ -393,11 +404,12 @@ class TrafficStore:
         statement = self._in_range(
             select(
                 bucket.label("bucket"),
-                func.sum(TrafficHourRow.requests),
-                func.sum(TrafficHourRow.bytes_sent),
-                func.sum(TrafficHourRow.body_bytes_sent),
                 *(
-                    func.sum(getattr(TrafficHourRow, column))
+                    func.sum(getattr(TrafficHourRow, column)).label(column)
+                    for column in _USAGE_COLUMNS
+                ),
+                *(
+                    func.sum(getattr(TrafficHourRow, column)).label(column)
                     for column in _STATUS_COLUMNS.values()
                 ),
             ),
@@ -420,16 +432,17 @@ class TrafficStore:
                 items=[
                     SiteBucket(
                         start=self._bucket_start(row[0], query.granularity),
-                        requests=row[1],
-                        bytes_sent=row[2],
-                        body_bytes_sent=row[3],
+                        requests=row.requests,
+                        bytes_sent=row.bytes_sent,
+                        body_bytes_sent=row.body_bytes_sent,
+                        websocket_sessions=row.websocket_sessions,
+                        websocket_upstream_bytes=row.websocket_upstream_bytes,
+                        websocket_downstream_bytes=row.websocket_downstream_bytes,
                         cache=cache.get(row[0], {}),
                         status={
                             status: count
-                            for status, count in zip(
-                                _STATUS_COLUMNS, row[4:], strict=True
-                            )
-                            if count
+                            for status, column in _STATUS_COLUMNS.items()
+                            if (count := getattr(row, column))
                         },
                     )
                     for row in page.items

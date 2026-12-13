@@ -414,9 +414,10 @@ in_edge "grep -q 'hostname-access-probe' /var/log/nginx/domains/site-alias.test.
 in_edge "grep -q 'hostname-after-rotation' /var/log/nginx/domains/site-alias.test.access.log"
 in_edge 'test -s /var/log/nginx/domains/site-alias.test.error.log.1'
 
-say "Structured hostname records contain numeric visitor byte counters and WebSocket outcomes"
+say "Visitor logs and the traffic collector count WebSocket sessions and bytes once"
 docker exec -i "${edge}" python3 - <<'PY'
 import json
+import runpy
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -436,6 +437,8 @@ for hostname in ('site-one.test', 'site-alias.test'):
         for key in ('bytes_sent', 'body_bytes_sent'):
             assert type(record[key]) is int and record[key] >= 0
         assert type(record['status']) is int
+        assert record['websocket'] is False
+        assert record['websocket_upstream_bytes'] is None
     assert sum(record['bytes_sent'] for record in records) > 0
     if hostname == 'site-alias.test':
         probe = next(r for r in records if '/hostname-access-probe ' in r['request'])
@@ -444,22 +447,46 @@ for hostname in ('site-one.test', 'site-alias.test'):
         assert probe['request'].startswith('GET /hostname-access-probe HTTP/')
         assert probe['referer'] == 'https://site-alias.test/from'
         assert probe['client_ip'].endswith(('.0', '::')), probe['client_ip']
+collector = runpy.run_path(
+    '/workspace/src/blitzecdn/capabilities/traffic/ansible/roles/'
+    'blitzecdn_traffic_collect/files/collect_traffic.py'
+)['collect']
+result = collector({'log_directory': str(root)})
+assert not result['errors'], result['errors']
 for hostname, expected in (
     ('ws-direct.test', {'': 2}),
     ('ws-hop.test', {'BYPASS': 2, '': 1}),
 ):
-    sessions = [
+    records = [
         record
         for path in root.glob(hostname + '.access.log*')
         for record in map(json.loads, path.read_text().splitlines())
-        if record['status'] == 101
     ]
+    sessions = [record for record in records if record['status'] == 101]
     assert Counter(record['cache_status'] for record in sessions) == expected, sessions
     assert len({record['request_id'] for record in sessions}) == len(sessions)
     for session in sessions:
         assert session['hostname'] == hostname, session
+        assert session['websocket'] is True, session
+        assert type(session['websocket_upstream_bytes']) is int, session
         # A session contributes tunnel bytes alongside the response headers.
         assert session['bytes_sent'] > session['body_bytes_sent'] > 0, session
+    # Each route has an uncompressed 8 KiB echo. The first-hop request
+    # includes frames and handshake bytes but no second copy for the hop.
+    assert 8192 < max(s['websocket_upstream_bytes'] for s in sessions) < 12000, sessions
+    assert 8192 < max(s['body_bytes_sent'] for s in sessions) < 12000, sessions
+    assert all(r['websocket'] is False for r in records if r['status'] != 101)
+    buckets = [
+        bucket for batch in result['batches'] for bucket in batch['buckets']
+        if bucket['hostname'] == hostname
+    ]
+    assert sum(b['websocket_sessions'] for b in buckets) == len(sessions)
+    assert sum(b['websocket_upstream_bytes'] for b in buckets) == sum(
+        s['websocket_upstream_bytes'] for s in sessions
+    )
+    assert sum(b['websocket_downstream_bytes'] for b in buckets) == sum(
+        s['bytes_sent'] for s in sessions
+    )
 for path in root.glob('*.access.log*'):
     assert b'probe-secret' not in path.read_bytes(), path
 PY

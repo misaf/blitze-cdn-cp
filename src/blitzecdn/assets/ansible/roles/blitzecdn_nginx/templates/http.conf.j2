@@ -69,10 +69,23 @@ map $remote_addr $blitzecdn_log_client_ip {
     default                                                             "";
 }
 {% endif %}
+# Count the protocol the edge actually switched to. The internal origin hop
+# has access logging disabled, so only the visitor-facing request contributes.
+map "$status:$sent_http_upgrade:$http_upgrade" $blitzecdn_log_websocket {
+    default false;
+    "~*^101:[[:blank:]]*websocket[[:blank:]]*:(?:[^,]*,)*[[:blank:]]*websocket[[:blank:]]*(?:,|$)" true;
+}
+# Only the final upstream (the successful upgrade) contributes. Earlier
+# attempts appear before a comma or colon in Nginx's upstream counters.
+map "$blitzecdn_log_websocket:$upstream_bytes_sent" $blitzecdn_log_websocket_upstream_bytes {
+    default null;
+    "~^true:(?:.*[,:][[:blank:]]+)?(?<blitzecdn_log_ws_bytes>[0-9]+)$" $blitzecdn_log_ws_bytes;
+}
 log_format {{ blitzecdn_nginx_log_format_name }} escape=json
     '{"schema_version":1,"request_id":"$request_id","timestamp":"$time_iso8601",'
     '"hostname":"$host","server_name":"$server_name",'
     '"bytes_sent":$bytes_sent,"body_bytes_sent":$body_bytes_sent,'
+    '"websocket":$blitzecdn_log_websocket,"websocket_upstream_bytes":$blitzecdn_log_websocket_upstream_bytes,'
     '"status":$status,"request_time":$request_time,'
 {% if blitzecdn_nginx_log_client_ip == 'truncated' %}
     '"client_ip":"$blitzecdn_log_client_ip",'

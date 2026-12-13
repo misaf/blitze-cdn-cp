@@ -127,6 +127,13 @@ route, check the edge error log for upstream reachability, certificate chain
 and name verification and compare the configured origin SNI with the
 certificate.
 
+## Traffic accounting
+
+The visitor log produces one record per closed WebSocket session for both
+origin routes. Hourly usage and site analytics expose completed sessions and
+directional bytes. Active sessions and failed handshake reasons still need
+separate operational signals. See [WebSocket usage](../traffic-accounting.md#websocket-usage).
+
 ## Production release criteria
 
 Issue [#441](https://github.com/misaf/blitze-cdn-cp/issues/441) tracks the
@@ -139,7 +146,7 @@ Production acceptance still requires:
   multiple origins and chained proxies.
 - Tenant-wide resource budgets across derived sites and further abuse and
   slow-peer coverage.
-- Directional accounting and observable outcomes with bounded cardinality,
+- Observable active sessions and handshake outcomes with bounded cardinality,
   plus concurrency and churn measurements against documented thresholds.
 - Compatibility probes for Socket.IO and Laravel Reverb and validation on a
   staged deployment before announcing production support.

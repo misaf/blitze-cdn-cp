@@ -92,6 +92,9 @@ class HourlyUsage(TrafficValue):
     requests: Annotated[Counter, Field(ge=1)]
     bytes_sent: Counter
     body_bytes_sent: Counter
+    websocket_sessions: Counter = 0
+    websocket_upstream_bytes: Counter = 0
+    websocket_downstream_bytes: Counter = 0
     #: The same records split by cache outcome; each record has exactly one.
     cache: Annotated[dict[CacheOutcome, CacheCounters], Field(min_length=1)]
     #: Requests by response status class. A record without a status in
@@ -110,6 +113,13 @@ class HourlyUsage(TrafficValue):
             raise ValueError("cache outcomes must partition the hour's totals")
         if sum(self.status.values()) > self.requests:
             raise ValueError("status classes cannot exceed the hour's requests")
+        if self.websocket_sessions > self.status.get(StatusClass.INFORMATIONAL, 0):
+            raise ValueError("WebSocket sessions cannot exceed informational responses")
+        if self.websocket_downstream_bytes > self.bytes_sent or (
+            not self.websocket_sessions
+            and (self.websocket_upstream_bytes or self.websocket_downstream_bytes)
+        ):
+            raise ValueError("WebSocket bytes must belong to the hour's sessions")
         if len({item.path for item in self.paths}) != len(self.paths):
             raise ValueError("paths must be unique within an hour")
         if sum(item.requests for item in self.paths) > self.requests:

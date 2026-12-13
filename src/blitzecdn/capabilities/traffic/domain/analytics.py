@@ -82,6 +82,9 @@ class SiteBucket(TrafficValue):
     requests: int
     bytes_sent: int
     body_bytes_sent: int
+    websocket_sessions: int = 0
+    websocket_upstream_bytes: int = 0
+    websocket_downstream_bytes: int = 0
     cache: dict[CacheOutcome, OutcomeTotals] = Field(default_factory=dict)
     status: dict[StatusClass, int] = Field(default_factory=dict)
 

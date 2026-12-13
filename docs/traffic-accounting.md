@@ -163,6 +163,31 @@ can change rows and offsets. Query a completed range after collection catches
 up when exporting multiple pages. This interface does not provide a frozen
 export snapshot or billing reconciliation.
 
+## WebSocket usage
+
+Hourly usage and site analytics include three counters for completed HTTP/1.1
+WebSocket sessions:
+
+- `websocket_sessions` counts each `101` WebSocket upgrade once when the
+  connection closes. Rejected handshakes remain in the regular HTTP counters.
+- `websocket_upstream_bytes` counts bytes Nginx sends to the successful first
+  upstream, including the forwarded upgrade request and subsequent frames.
+  The first upstream is the origin for a direct route and the loopback proxy
+  for an internal origin hop. Earlier failed upstream attempts are excluded.
+- `websocket_downstream_bytes` counts bytes Nginx sends to the visitor,
+  including the upgrade response and subsequent frames. It is part of the
+  existing `bytes_sent` total.
+
+The visitor-facing request supplies all three values. The internal hop has
+access logging disabled. The byte counts include WebSocket framing and reflect
+any negotiated compression. They measure application traffic before TLS and
+transport overhead. All traffic from a session is attributed to its UTC close
+hour and appears after the next successful collection. Open sessions contribute
+once they close. Older records and previously collected hours have zero in
+these fields. If the edge supplies no usable upstream counter, the session and
+its downstream bytes still count while its upstream contribution is zero.
+See [Nginx upstream variables](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#var_upstream_bytes_sent).
+
 
 ## Cache outcomes
 

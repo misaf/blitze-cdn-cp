@@ -22,6 +22,9 @@ class TrafficUsage(Model):
     requests: int
     bytes_sent: int
     body_bytes_sent: int
+    websocket_sessions: int
+    websocket_upstream_bytes: int
+    websocket_downstream_bytes: int
     #: The hour's requests split by cache outcome; NONE never consulted the cache.
     cache: dict[CacheOutcome, CacheCounters]
     #: Requests by response status class; classes with none are omitted.
@@ -36,6 +39,9 @@ class SiteBucket(Model):
     requests: int
     bytes_sent: int
     body_bytes_sent: int
+    websocket_sessions: int
+    websocket_upstream_bytes: int
+    websocket_downstream_bytes: int
     #: Requests and bytes by cache outcome; NONE never consulted the cache.
     cache: dict[CacheOutcome, CacheCounters]
     #: Requests by response status class; classes with none are omitted.
