@@ -149,10 +149,14 @@ On the Linux edge, start sampling before the client and stop it after recovery.
 Substitute the interface carrying the traffic. Use the Nginx master PID in
 the host PID namespace and an account that can inspect its workers' descriptors.
 The command assumes the default host-networked edge container and loopback
-metrics listener.
+metrics listener. The managed edge enables Docker's init process, so use the
+Nginx master PID from the container's process list.
 
 ```sh
-nginx_pid=$(sudo docker inspect --format '{{.State.Pid}}' blitzecdn-edge)
+nginx_pid=$(
+  sudo docker top blitzecdn-edge -eo pid,args |
+    awk '$2 == "nginx:" && $3 == "master" && $4 == "process" { print $1 }'
+)
 sudo python3 scripts/websocket_edge_samples.py --nginx-pid "$nginx_pid" \
   --interface eth0 > edge-samples.jsonl
 ```
