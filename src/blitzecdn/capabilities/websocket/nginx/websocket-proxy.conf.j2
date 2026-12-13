@@ -7,5 +7,5 @@
         js_header_filter blitzecdn_websocket_observe.accept;
 {% endif %}
 {% set timeout = site.websocket_idle_timeout_seconds | default(blitzecdn_websocket_default_idle_timeout_seconds | default(0), true) %}
-        proxy_read_timeout {{ timeout | int }}s;
+        proxy_read_timeout {{ (timeout | int ~ 's') if timeout | int else blitzecdn_nginx_proxy_read_timeout }};
 {% endif %}

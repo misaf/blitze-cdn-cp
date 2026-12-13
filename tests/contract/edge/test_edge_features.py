@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -227,7 +228,9 @@ def test_the_origin_is_asked_for_one_encoding_at_most_once(mode, cache_enabled):
     """Cache and compression both want the header; only one of them sends it."""
     site = _compressed(mode) | {"cache_enabled": cache_enabled}
     rendered = render_site(site)
-    upstreams = rendered.split("location @blitzecdn_upstream")[1:]
+    upstreams = re.findall(
+        r"location @blitzecdn_(?:alternate_)?upstream \{(.*?)\n    \}", rendered, re.S
+    )
 
     assert upstreams
     for location in upstreams:

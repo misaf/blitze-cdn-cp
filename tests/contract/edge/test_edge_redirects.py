@@ -237,10 +237,16 @@ def test_under_attack_mode_renders_before_redirect_and_proxy_on_http_and_https()
         _under_attack_site(), blitzecdn_nginx_under_attack_enabled=True
     )
 
-    assert rendered.count("auth_request /.blitzecdn/internal/under-attack-guard;") == (
-        len(runtime["listeners"]["http"]) + len(runtime["listeners"]["https"])
+    http, https = server_blocks(rendered, defaults)
+    guard = "auth_request /.blitzecdn/internal/under-attack-guard;"
+    assert len(http) == len(runtime["listeners"]["http"])
+    assert len(https) == len(runtime["listeners"]["https"])
+    assert all(block.count(guard) == 1 for block in http)
+    assert all(block.count(guard) == 2 for block in https)
+    assert (
+        "try_files /__blitzecdn_dispatch__ "
+        "@blitzecdn_${blitzecdn_websocket_proxy_prefix}upstream;" in rendered
     )
-    assert "try_files /__blitzecdn_dispatch__ @blitzecdn_upstream;" in rendered
     assert "proxy_pass" in rendered
     assert rendered.index("auth_request /.blitzecdn/") < rendered.index("proxy_pass")
     assert "X-BlitzeCDN-Mitigation challenge" in rendered

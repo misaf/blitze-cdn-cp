@@ -141,12 +141,14 @@ blitzecdn_nginx_sites:
     websocket_enabled: false
   - <<: *websocket_site
     name: ws-strict-direct-test
+    websocket_idle_timeout_seconds: null
     zone_name: independent.test
     server_names: [ws-strict-direct.test]
     ssl_mode: full_strict
     origin_sni: ws-origin.test
   - <<: *websocket_site
     name: ws-strict-hop-test
+    websocket_idle_timeout_seconds: null
     zone_name: independent.test
     server_names: [ws-strict-hop.test]
     ssl_mode: full_strict

@@ -122,11 +122,12 @@ def test_fleet_settings_and_under_attack_are_rendered_and_kept(settings, tmp_pat
     assert "nginx/sites-available/blitzecdn-default.conf" not in bundle.files
 
 
+@pytest.mark.parametrize("default_timeout", [0, 45])
 def test_websocket_timeout_is_compiled_for_both_hops_without_changing_http(
-    settings, tmp_path
+    settings, tmp_path, default_timeout
 ):
     configured = with_capability_settings(
-        settings, websocket_default_idle_timeout_seconds=45
+        settings, websocket_default_idle_timeout_seconds=default_timeout
     )
     control = build_application(
         settings=configured, repository=Stores(configured.database_path)
@@ -156,7 +157,10 @@ def test_websocket_timeout_is_compiled_for_both_hops_without_changing_http(
             1
         ].split("\n    }", 1)[0]
         assert "proxy_read_timeout 30s;" in ordinary
-        assert "proxy_read_timeout 45s;" in alternate
+        assert f"proxy_read_timeout {default_timeout or 30}s;" in alternate
+        hook = "js_header_filter blitzecdn_websocket_observe.accept;"
+        assert hook not in ordinary
+        assert (hook in alternate) == (location == "upstream")
     assert "proxy_read_timeout 70s;" in direct
     assert "proxy_read_timeout 45s;" not in direct
 

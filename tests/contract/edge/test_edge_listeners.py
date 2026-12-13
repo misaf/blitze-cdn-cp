@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from support.edge_render import (
     role_path,
     runtime_contract,
     seed_site,
+    server_blocks,
 )
 from support.policy import site_from_settings
 from support.stores import Stores
@@ -115,10 +117,15 @@ def test_http3_is_additive_and_limited_to_udp_443():
 
 def test_http3_alt_svc_is_in_the_proxy_location_header_set():
     rendered = render_site(_http3_site())
-    assert rendered.count("add_header Alt-Svc") == 1
-    assert "add_header Alt-Svc 'h3=\":443\"; ma=86400' always;" in rendered
-    location = rendered[rendered.index("location / {") :]
-    assert "add_header Alt-Svc" in location
+    for variant in ("", "alternate_"):
+        assert any(
+            "add_header Alt-Svc 'h3=\":443\"; ma=86400' always;" in location
+            for location in re.findall(
+                rf"location @blitzecdn_{variant}upstream \{{(.*?)\n    \}}",
+                rendered,
+                re.S,
+            )
+        )
 
 
 def test_http3_disabled_emits_neither_quic_nor_alt_svc():
@@ -193,7 +200,11 @@ def test_http3_alt_svc_follows_the_listener_not_the_origin():
     site = mode_site(SslMode.FLEXIBLE, serves_tls=True, http3_enabled=True)
     rendered = render_site(site_to_ansible(site))
     assert "http://origin.example.com:80" in rendered_upstreams(rendered)
-    assert rendered.count("add_header Alt-Svc 'h3=\":443\"; ma=86400' always;") == 1
+    http, https = server_blocks(rendered, role_defaults())
+    header = "add_header Alt-Svc 'h3=\":443\"; ma=86400' always;"
+    assert all(header not in block for block in http)
+    for block in https:
+        assert block.count(header) == (2 if "listen 443 ssl;" in block else 0)
 
 
 @pytest.mark.parametrize("default_server", [False, "false"])
