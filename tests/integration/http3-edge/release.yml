@@ -149,3 +149,14 @@ blitzecdn_nginx_sites:
     cache_enabled: true
     cache_level: everything
     cache_ttl_overrides: {text/plain: 5m}
+  - <<: *websocket_site
+    name: ws-pool-direct-test
+    server_names: [ws-pool-direct.test]
+    origin_host: blitzecdn-websocket-pool
+  - <<: *websocket_site
+    name: ws-pool-hop-test
+    server_names: [ws-pool-hop.test]
+    origin_host: blitzecdn-websocket-pool
+    cache_enabled: true
+    cache_level: everything
+    cache_ttl_overrides: {text/plain: 5m}

@@ -55,6 +55,15 @@ and a site needs at most one per listener port, so 32m covers well over a
 thousand fully proxied sites. Too small fails `nginx -t` with "no memory in
 upstream zone" before activation, never at runtime.
 
+A name with multiple addresses gives Nginx multiple peers in the same upstream
+group. For HTTP/1.1 WebSocket handshakes, the native retry policy can try
+another peer after a connection error before sending a response. After `101`,
+the tunnel stays on the selected peer for its lifetime. If that peer goes
+away, the client sees a disconnect and must open a new WebSocket. The edge
+does not migrate the tunnel or replay its frames. Applications should restore
+their own subscriptions or session state on reconnect. See [Nginx upstream
+retry behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream).
+
 ## The origin hop
 
 nginx's cache reads an entry's lifetime and exclusions from the response with

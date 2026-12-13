@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import http.client
+import signal
 import ssl
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from http import HTTPStatus
 from pathlib import Path
 
@@ -48,9 +49,9 @@ async def echo(connection: ServerConnection) -> None:
         await connection.send(message)
 
 
-def listener(port: int, tls: ssl.SSLContext | None = None):
+def listener(port: int, tls: ssl.SSLContext | None = None, *, handler=echo):
     return serve(
-        echo,
+        handler,
         "0.0.0.0",  # noqa: S104 - the disposable origin is on the Docker test network
         port,
         origins=[ORIGIN],
@@ -79,6 +80,36 @@ async def origin(port: int, certificates: Path) -> None:
             tls.sni_callback = require_sni
             await listeners.enter_async_context(listener(tls_port, tls))
         await asyncio.Future()
+
+
+async def pool_origin(port: int, member: str) -> None:
+    # Keep the container and its DNS address alive when the echo listener
+    # fails. Handshakes can then hit the same peer and get connection refused.
+    stop, restart = asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGUSR1, stop.set)
+    loop.add_signal_handler(signal.SIGUSR2, restart.set)
+
+    async def identified_echo(connection: ServerConnection) -> None:
+        assert connection.request is not None
+        path = connection.request.path
+        print(f"Accepted {path}", flush=True)
+        with suppress(ConnectionClosedError):
+            await connection.send(path)
+            await connection.send(member)
+            async for message in connection:
+                await connection.send(message)
+
+    while True:
+        async with listener(port, handler=identified_echo) as server:
+            print(f"Pool {member} listening", flush=True)
+            await stop.wait()
+            stop.clear()
+            server.close(close_connections=False)
+            for connection in server.connections:
+                connection.transport.abort()
+        await restart.wait()
+        restart.clear()
 
 
 async def session(
@@ -322,6 +353,57 @@ async def probe_limits(address: str, certificate: str) -> None:
         await hold_connection(connections, address, "ws-strict-direct.test")
 
 
+async def probe_failover(address: str, certificate: str, route: str) -> None:
+    host = f"ws-pool-{route}.test"
+    tls = ssl.create_default_context(cafile=certificate) if route == "hop" else None
+    if tls is not None:
+        tls.set_alpn_protocols(["http/1.1"])
+
+    async with AsyncExitStack() as held:
+        members: dict[str, tuple[ClientConnection, str]] = {}
+        for attempt in range(8):
+            path = f"/failover/{route}/held-{attempt}"
+            async with AsyncExitStack() as candidate:
+                connection = await hold_connection(
+                    candidate, address, host, tls=tls, path=path
+                )
+                member = await asyncio.wait_for(connection.recv(), TIMEOUT)
+                assert member in ("a", "b"), member
+                if member not in members:
+                    members[member] = (connection, path)
+                    await held.enter_async_context(candidate.pop_all())
+            if len(members) == 2:
+                break
+        assert set(members) == {"a", "b"}, members.keys()
+        for connection, path in members.values():
+            await connection.send(path)
+            assert await asyncio.wait_for(connection.recv(), TIMEOUT) == path
+
+        failed, old_path = members["a"]
+        survivor, _ = members["b"]
+        print(f"Pool sessions ready {old_path}", flush=True)
+        await asyncio.wait_for(failed.wait_closed(), TIMEOUT * 3)
+        assert failed.close_code == 1006, failed.close_code
+        await survivor.send("survived origin failure")
+        assert (
+            await asyncio.wait_for(survivor.recv(), TIMEOUT)
+            == "survived origin failure"
+        )
+
+        # A fresh upgrade can retry a refused peer before returning 101.
+        # The edge logs must show at least one such refusal during these opens.
+        for attempt in range(4):
+            async with AsyncExitStack() as reconnect:
+                connection = await hold_connection(
+                    reconnect,
+                    address,
+                    host,
+                    tls=tls,
+                    path=f"/failover/{route}/reconnect-{attempt}",
+                )
+                assert await asyncio.wait_for(connection.recv(), TIMEOUT) == "b"
+
+
 async def wait_for_reloaded_worker(
     connections: AsyncExitStack, address: str, tls: ssl.SSLContext
 ) -> ClientConnection:
@@ -398,6 +480,9 @@ if __name__ == "__main__":
     origin_command = commands.add_parser("origin")
     origin_command.add_argument("--port", type=int, default=80)
     origin_command.add_argument("--tls-dir", required=True, type=Path)
+    pool_command = commands.add_parser("pool-origin")
+    pool_command.add_argument("--port", type=int, required=True)
+    pool_command.add_argument("member", choices=("a", "b"))
     probe_command = commands.add_parser("probe")
     probe_command.add_argument("edge_address")
     probe_command.add_argument("certificate")
@@ -414,9 +499,15 @@ if __name__ == "__main__":
     drain_command.add_argument("edge_address")
     drain_command.add_argument("certificate")
     drain_command.add_argument("transition", choices=("reload", "stop"))
+    failover_command = commands.add_parser("failover")
+    failover_command.add_argument("edge_address")
+    failover_command.add_argument("certificate")
+    failover_command.add_argument("route", choices=("direct", "hop"))
     args = parser.parse_args()
     if args.command == "origin":
         asyncio.run(origin(args.port, args.tls_dir))
+    elif args.command == "pool-origin":
+        asyncio.run(pool_origin(args.port, args.member))
     elif args.command == "probe":
         asyncio.run(probe(args.edge_address, args.certificate))
     elif args.command == "policy":
@@ -427,5 +518,7 @@ if __name__ == "__main__":
         )
     elif args.command == "limits":
         asyncio.run(probe_limits(args.edge_address, args.certificate))
-    else:
+    elif args.command == "drain":
         asyncio.run(probe_drain(args.edge_address, args.certificate, args.transition))
+    else:
+        asyncio.run(probe_failover(args.edge_address, args.certificate, args.route))

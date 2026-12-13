@@ -134,6 +134,16 @@ origin routes. Hourly usage and site analytics expose completed sessions and
 directional bytes. Active sessions and failed handshake reasons still need
 separate operational signals. See [WebSocket usage](../traffic-accounting.md#websocket-usage).
 
+## Origin failover
+
+The Ubuntu edge integration uses two addresses for one origin hostname. It
+holds a session on each peer, then stops one peer's listener and drops its
+connections while both addresses remain in DNS. On both the direct WS route
+and the WSS route through the internal hop, the survivor's session keeps
+working and new handshakes succeed, including a handshake that first reaches
+the refused address. The failed session closes abnormally and its handshake
+is never replayed on the surviving peer. See [origin connections](origin-connections.md#dns-re-resolution).
+
 ## Production release criteria
 
 Issue [#441](https://github.com/misaf/blitze-cdn-cp/issues/441) tracks the
@@ -142,8 +152,7 @@ remaining work for production support.
 Production acceptance still requires:
 
 - Legacy release upgrade and rollback validation on a staged deployment.
-- IPv6, malformed handshakes, pinned origin connections, and reconnection with
-  multiple origins and chained proxies.
+- IPv6, malformed handshakes, and reconnection through external chained proxies.
 - Tenant-wide resource budgets across derived sites and further abuse and
   slow-peer coverage.
 - Observable active sessions and handshake outcomes with bounded cardinality,
