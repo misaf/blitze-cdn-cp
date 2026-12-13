@@ -120,6 +120,92 @@ Do not move these network sysctls into Compose. Linux also applies
 custom listeners or co-located services, review that reservation list and the
 source-port range together.
 
+## Staging WebSocket capacity test
+
+Use an authorized staging edge and a dedicated echo origin. Route the
+benchmark hostname to one edge while preserving its Host header and TLS SNI.
+Run the load generator on a separate machine and synchronize both clocks.
+Repeat the same workload through a direct-origin site and through an
+origin-hop site. Use the same HTTP response and cache policy for comparisons.
+Start below the effective per-client, site, zone, edge and handshake budgets.
+The HTTP probe also uses the client address and needs room under its visitor
+limits. Record any staging overrides alongside the results.
+
+Run the fixture on the origin host from a development checkout. Bind it to a
+private address reachable from the edge and route the staging WebSocket and
+HTTP paths there.
+
+```sh
+uv run --locked python scripts/websocket_capacity.py origin \
+  --bind 192.0.2.10 --port 8765
+```
+
+The fixture serves a binary echo at `/websocket` and a small, uncacheable
+`200` at `/http`. The client checks for the same binary data it sends and
+uses HTTP/1.1 for the ordinary requests. Use a representative staging HTTP
+endpoint for an additional run if cache or upstream keepalive behavior matters.
+
+On the Linux edge, start sampling before the client and stop it after recovery.
+Substitute the interface carrying the traffic. Use the Nginx master PID in
+the host PID namespace and an account that can inspect its workers' descriptors.
+The command assumes the default host-networked edge container and loopback
+metrics listener. The managed edge enables Docker's init process, so use the
+Nginx master PID from the container's process list.
+
+```sh
+nginx_pid=$(
+  sudo docker top blitzecdn-edge -eo pid,args |
+    awk '$2 == "nginx:" && $3 == "master" && $4 == "process" { print $1 }'
+)
+sudo python3 scripts/websocket_edge_samples.py --nginx-pid "$nginx_pid" \
+  --interface eth0 > edge-samples.jsonl
+```
+
+From the load generator, start with a small run and increase one parameter
+at a time. Use `--ca-file` for a private staging CA and `--origin-header` if
+the route enforces an Origin policy. TLS verification is enabled.
+
+```sh
+uv run --locked python scripts/websocket_capacity.py run \
+  --ws-url wss://edge.staging.example/websocket \
+  --http-url https://edge.staging.example/http \
+  --sessions 32 --handshakes-per-second 4 --http-per-second 5 \
+  --duration 120 --heartbeat 5 > client-report.json
+```
+
+The client report has UTC boundaries for the HTTP-only baseline, sustained
+sessions, churn, slow reader and recovery. Each phase reports successful HTTP
+requests, errors, missed sample slots and latency percentiles. Sustain ramps
+at the configured handshake rate and verifies echo traffic throughout the hold.
+Set the heartbeat below the smallest idle timeout on the route. Churn schedules
+short echo sessions at the same rate and caps concurrent attempts at
+`--sessions`. The slow-reader phase pauses one client's reads, offers up to
+8 MiB of echoed binary data, then aborts the connection. A send stall indicates
+backpressure reached the client. A run that sends the entire burst leaves that
+question open. The client exits nonzero on failed probes or missed workload
+slots. This exit status covers client behavior. Use the samples to assess
+capacity and cleanup.
+
+Align the reports by UTC. Edge samples contain the active gauge, handshake
+counters, Nginx CPU as a percentage of one core, summed RSS and open descriptors
+including a per-process breakdown. Summed RSS can count shared pages more
+than once. Interface rates include other traffic and cover the preceding sample
+interval. Compare the highest per-worker descriptor count against the worker's
+actual open-file limit. Separate runs at any worker restart or release change,
+because those events affect CPU samples and handshake counter deltas.
+
+Record release digest, image, edge/origin and generator specs, routing, TLS and
+cache policy, effective budgets, and offered and completed load. Agree on
+thresholds before a rollout. For example, require all intended sustained
+sessions and churn attempts to complete, zero HTTP errors and missed samples,
+loaded HTTP p95 at most 20% above baseline and within the service's latency
+target, and peak CPU, memory, worker descriptors and link utilization below
+80% of their available capacity. Require the active-session gauge to return to
+baseline within 10 seconds of the slow reader's abort and check that open
+descriptors settle near baseline after allowing for ordinary keepalives.
+These are example gates. Record staging measurements before using the results
+to set production ceilings.
+
 ## Overrides and BBR
 
 `blitzecdn_kernel_sysctl` replaces the entire default dictionary. Restate the
