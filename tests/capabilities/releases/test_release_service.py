@@ -61,6 +61,26 @@ def test_preparing_the_same_state_twice_records_one_release(control):
     assert [item.id for item in plane.releases.list_releases()] == [first.id]
 
 
+def test_preparing_an_existing_site_records_the_new_websocket_metrics_endpoint(control):
+    plane, repository = control
+    seed_site(plane, ssl_mode="off")
+    legacy = plane.releases.compile().model_copy(update={"compiler_version": 4})
+    old_bundle = ConfigurationBundle(files={"nginx.conf": b"# Previously prepared"})
+    with repository.transaction():
+        repository.releases.save(legacy, plane.releases.inputs())
+        repository.releases.save_configuration(legacy, old_bundle)
+
+    updated = plane.releases.prepare()
+
+    assert updated.id != legacy.id
+    assert updated.artifacts == legacy.artifacts
+    status = plane.releases.configuration(updated.id).files[
+        "nginx/conf.d/blitzecdn-status.conf"
+    ]
+    assert b"location = /websocket_metrics" in status
+    assert plane.releases.configuration(legacy.id) == old_bundle
+
+
 def test_rendering_failure_keeps_admission_durable_and_retryable(
     control, settings, monkeypatch
 ):
