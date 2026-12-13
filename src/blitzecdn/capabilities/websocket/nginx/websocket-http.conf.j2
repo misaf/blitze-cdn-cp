@@ -6,6 +6,16 @@ map $http_upgrade $blitzecdn_websocket_proxy_prefix {
     default "";
     "~*(?:^|,)[[:blank:]]*websocket[[:blank:]]*(?:,|$)" alternate_;
 }
+js_import blitzecdn_websocket_observe from {{ blitzecdn_edge_runtime.paths.modules }}/websocket-observe.js;
+js_shared_dict_zone zone=blitzecdn_ws_active:1m type=number timeout=60s;
+js_shared_dict_zone zone=blitzecdn_ws_handshakes:64k type=number;
+js_var $blitzecdn_websocket_observed;
+js_set $blitzecdn_websocket_finish blitzecdn_websocket_observe.finish;
+map $blitzecdn_websocket_proxy_prefix $blitzecdn_websocket_observe_log {
+    default 0;
+    alternate_ $blitzecdn_websocket_finish;
+}
+
 {% set edge_limit = blitzecdn_websocket_edge_max_connections | default(0) | int %}
 {% set site_limit = blitzecdn_websocket_site_max_connections | default(0) | int %}
 {% set zone_limit = blitzecdn_websocket_zone_max_connections | default(0) | int %}

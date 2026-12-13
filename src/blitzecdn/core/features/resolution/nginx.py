@@ -26,6 +26,8 @@ _CONTEXTS = (
     "page",
     "proxy",
     "proxy_variant",
+    "visitor_log",
+    "status",
 )
 
 

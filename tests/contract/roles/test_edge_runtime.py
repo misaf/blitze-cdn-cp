@@ -447,8 +447,10 @@ def test_nginx_logs_requests_to_files_and_errors_to_docker():
     assert site.count("error_log /dev/stderr warn;") == 2
     assert "/dev/stdout" not in site
     assert (
-        site.count("access_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/") == 2
+        site.count("access_log {{ blitzecdn_edge_runtime.paths.logs }}/domains/") == 1
     )
+    for scheme in ("http", "https"):
+        assert "{{ visitor_logs(log_name, port, '" + scheme + "') }}" in site
     # Per server block: the hostname file, or off when access logging is disabled;
     # plus the origin hop, off because the visitor-facing server logged the visit.
     assert site.count("\n    access_log ") == 5

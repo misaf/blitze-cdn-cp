@@ -1,0 +1,79 @@
+const activeTTL = 60000; // Longer than the retiring workers' 20-second drain.
+const outcomes = ["accepted", "connection_limit", "rate_limit", "failed"];
+
+function accept(r) {
+    if (r.status !== 101 || !/^[ \t]*websocket[ \t]*$/i.test(r.headersOut.Upgrade || "")) {
+        return;
+    }
+    try {
+        ngx.shared.blitzecdn_ws_active.incr(String(process.pid), 1, 0, activeTTL);
+        r.variables.blitzecdn_websocket_observed = "1";
+        ngx.shared.blitzecdn_ws_handshakes.incr("accepted", 1);
+    } catch (error) {
+        ngx.log(ngx.ERR, "WebSocket metrics could not record an upgrade: " + error);
+    }
+}
+
+function finish(r) {
+    const active = ngx.shared.blitzecdn_ws_active;
+    const worker = String(process.pid);
+    try {
+        if (r.variables.blitzecdn_websocket_observed === "1") {
+            if (active.has(worker)) {
+                active.incr(worker, -1, 0, activeTTL);
+            }
+        } else {
+            let outcome = "failed";
+            if (r.variables.limit_conn_status === "REJECTED") {
+                outcome = "connection_limit";
+            } else if (r.variables.limit_req_status === "REJECTED") {
+                outcome = "rate_limit";
+            }
+            ngx.shared.blitzecdn_ws_handshakes.incr(outcome, 1);
+        }
+    } catch (error) {
+        ngx.log(ngx.ERR, "WebSocket metrics could not record completion: " + error);
+    }
+    return "0";
+}
+
+function refresh() {
+    // Each worker is the sole writer of its own entry. A crashed worker's
+    // contribution expires even though its request completion hooks never run.
+    const active = ngx.shared.blitzecdn_ws_active;
+    const worker = String(process.pid);
+    const count = active.get(worker);
+    if (count > 0) {
+        active.set(worker, count, activeTTL);
+    }
+}
+
+function metrics(r) {
+    if (r.method !== "GET" && r.method !== "HEAD") {
+        r.headersOut.Allow = "GET, HEAD";
+        r.return(405);
+        return;
+    }
+    const active = ngx.shared.blitzecdn_ws_active;
+    const handshakes = ngx.shared.blitzecdn_ws_handshakes;
+    // Each entry occupies more than 64 bytes in the 1 MiB zone.
+    const count = active.items(16384).reduce(
+        (total, entry) => total + Math.max(0, entry[1]), 0
+    );
+    const lines = [
+        "# HELP blitzecdn_websocket_active_sessions Currently upgraded WebSocket sessions.",
+        "# TYPE blitzecdn_websocket_active_sessions gauge",
+        "blitzecdn_websocket_active_sessions " + count,
+        "# HELP blitzecdn_websocket_handshakes_total WebSocket upgrade attempts by outcome.",
+        "# TYPE blitzecdn_websocket_handshakes_total counter",
+    ];
+    outcomes.forEach((outcome) => {
+        lines.push('blitzecdn_websocket_handshakes_total{outcome="' + outcome + '"} ' +
+                   (handshakes.get(outcome) || 0));
+    });
+    r.headersOut["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8";
+    r.headersOut["Cache-Control"] = "no-store";
+    r.return(200, lines.join("\n") + "\n");
+}
+
+export default { accept, finish, refresh, metrics };

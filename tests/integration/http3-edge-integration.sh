@@ -534,12 +534,37 @@ for log in /var/log/nginx/domains/ws-strict-direct.test.error.log /var/log/nginx
   done
 done
 
+websocket_metrics() {
+  in_edge 'curl --fail --silent --show-error http://127.0.0.1:8090/websocket_metrics'
+}
+
+websocket_sample() {
+  awk -v "metric=$1" '$1 == metric {print $2; found = 1} END {if (!found) exit 1}' <<<"$2"
+}
+
 say "WebSocket budgets isolate zones and account for each visitor connection once"
+websocket_before=$(websocket_metrics)
 docker exec "${websocket_origin}" python /probe.py limits "${edge_ip}" /harness/websocket-edge.pem
 in_edge 'grep -F "blitzecdn_ws_site" /var/log/nginx/domains/ws-direct.test.error.log | grep -qF "/capacity/site-limit"'
 in_edge 'grep -F "blitzecdn_ws_zone" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/zone-limit"'
 in_edge 'grep -F "blitzecdn_ws_edge" /var/log/nginx/domains/ws-strict-direct.test.error.log | grep -qF "/capacity/edge-limit"'
 in_edge 'grep -F "blitzecdn_ws_handshake" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/handshake-rate"'
+websocket_after=$(websocket_metrics)
+[[ $(websocket_sample blitzecdn_websocket_active_sessions "${websocket_after}") == 0 ]] ||
+  fail "a closed WebSocket still contributed to the active-session gauge"
+for expectation in accepted:5 connection_limit:3 rate_limit:1; do
+  outcome=${expectation%:*}
+  sample="blitzecdn_websocket_handshakes_total{outcome=\"${outcome}\"}"
+  before=$(websocket_sample "${sample}" "${websocket_before}")
+  after=$(websocket_sample "${sample}" "${websocket_after}")
+  ((after - before == ${expectation#*:})) ||
+    fail "WebSocket metrics counted $((after - before)) handshakes with outcome ${outcome}"
+done
+[[ $(websocket_sample 'blitzecdn_websocket_handshakes_total{outcome="failed"}' "${websocket_before}") -gt 0 ]] ||
+  fail "origin or policy failures were absent from the WebSocket handshake counter"
+if in_edge "curl --fail --silent --max-time 2 http://${edge_ip}:8090/websocket_metrics"; then
+  fail "the WebSocket metrics listener was reachable from the edge network"
+fi
 
 say "WebSocket reconnections survive origin loss on both proxy routes"
 exercise_websocket_failover() {
@@ -711,8 +736,11 @@ finish_websocket_drain() {
 say "A configuration change reloads rather than recreates the container"
 in_edge 'install -d -m 0755 /var/cache/nginx/blitzecdn/keep && touch /var/cache/nginx/blitzecdn/keep/marker'
 start_websocket_drain reload
-deploy blitzecdn_nginx_hsts_enabled=true
+deploy blitzecdn_nginx_hsts_enabled=true blitzecdn_nginx_access_log_enabled=false
 finish_websocket_drain
+websocket_reloaded=$(websocket_metrics)
+[[ $(websocket_sample blitzecdn_websocket_active_sessions "${websocket_reloaded}") == 0 ]] ||
+  fail "a completed WebSocket remained active after reloading with access logs disabled"
 in_edge "docker inspect -f '{{.Id}}' blitzecdn-edge | grep -qx '${container_id}'" ||
   fail "a configuration change replaced the edge container"
 hsts=$("${client[@]}" --http2 -D - -o /dev/null https://site-one.test/)
@@ -731,8 +759,14 @@ in_edge "docker exec blitzecdn-edge nginx -t -c ${ACTIVE_CONF}"
 # --------------------------------------------------------------------------
 say "Upgrading the edge runtime image"
 start_websocket_drain stop
+websocket_open=$(websocket_metrics)
+[[ $(websocket_sample blitzecdn_websocket_active_sessions "${websocket_open}") == 2 ]] ||
+  fail "the active-session gauge did not count both direct and origin-hop sockets"
 deploy blitzecdn_edge_image="${EDGE_TAG_NEXT}"
 finish_websocket_drain
+websocket_replaced=$(websocket_metrics)
+[[ $(websocket_sample blitzecdn_websocket_active_sessions "${websocket_replaced}") == 0 ]] ||
+  fail "the replacement edge reported sockets from the old process"
 in_edge "docker inspect -f '{{.Id}}' blitzecdn-edge | grep -qx '${container_id}'" &&
   fail "an image upgrade did not replace the edge container"
 in_edge 'docker inspect -f "{{.Config.Image}}" blitzecdn-edge'

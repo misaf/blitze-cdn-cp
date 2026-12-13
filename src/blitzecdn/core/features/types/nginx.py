@@ -34,6 +34,9 @@ class NginxContribution:
     The proxy fragment receives ``proxy_variant`` and owns the read timeout
     in the second location. The ordinary location uses the role's timeout.
 
+    ``visitor_log_fragments`` add log-phase hooks to public site servers.
+    ``status_fragments`` add locations inside the private status listener.
+
     ``module_fragments`` are not Nginx configuration but executable njs
     modules, rendered into the runtime's modules directory under their name
     without ``.j2``. They ship in the configuration release, so they must not
@@ -58,3 +61,5 @@ class NginxContribution:
     page_fragments: tuple[str, ...] = ()
     proxy_fragments: tuple[str, ...] = ()
     proxy_variant_fragments: tuple[str, ...] = ()
+    visitor_log_fragments: tuple[str, ...] = ()
+    status_fragments: tuple[str, ...] = ()

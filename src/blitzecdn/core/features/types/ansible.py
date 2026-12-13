@@ -60,7 +60,7 @@ class AnsibleContribution:
     """
 
     feature: str
-    roles_path: Path
+    roles_path: Path | None = None
     edge_roles: tuple[str, ...] = ()
     #: For a capability that configures the host rather than the runtime.
     host_roles: tuple[str, ...] = ()

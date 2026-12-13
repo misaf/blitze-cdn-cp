@@ -41,6 +41,8 @@ def resolve_role_search_path(
     owners: dict[str, str] = dict.fromkeys(_role_names(core_roles), _CORE)
     for contribution in ordered:
         path = contribution.roles_path
+        if path is None:
+            continue
         if not path.is_dir():
             raise FeatureError(
                 f"feature {contribution.feature!r} contributes the Ansible roles "
@@ -113,8 +115,8 @@ def _resolve_slot(
     return tuple(roles)
 
 
-def _role_names(path: Path) -> Sequence[str]:
+def _role_names(path: Path | None) -> Sequence[str]:
     """Every role directory directly under ``path``, sorted; none if it is missing."""
-    if not path.is_dir():
+    if path is None or not path.is_dir():
         return ()
     return sorted(entry.name for entry in path.iterdir() if entry.is_dir())

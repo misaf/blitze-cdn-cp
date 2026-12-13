@@ -81,6 +81,30 @@ Choose ceilings using the edge's worker and file descriptor capacity. An
 origin-hop session uses additional connections inside the edge. Staging and
 capacity measurements are tracked in [#441](https://github.com/misaf/blitze-cdn-cp/issues/441).
 
+### WebSocket metrics
+
+Scrape `http://127.0.0.1:8090/websocket_metrics` from the edge host. The path
+uses the same loopback listener and access controls as `stub_status`.
+
+| Metric | Meaning |
+| --- | --- |
+| `blitzecdn_websocket_active_sessions` | Sessions with a WebSocket 101 response still open on this edge |
+| `blitzecdn_websocket_handshakes_total{outcome}` | Upgrade attempts at served visitor hosts, with outcomes `accepted`, `connection_limit`, `rate_limit`, and `failed` |
+
+An accepted handshake contributes as soon as the edge sends the upgrade response.
+Other outcomes contribute when the request ends. The limit outcomes include any
+Nginx connection or request-rate limit that rejected the handshake. The edge error
+log identifies the specific budget. `failed` covers other unsuccessful upgrade
+attempts, including policy and origin responses. TCP and TLS failures before
+Nginx recognizes the upgrade header are outside these counters.
+
+Metrics have edge-wide scope and work with visitor access logging disabled.
+Workers share counters across graceful reloads. If a worker exits without
+finalizing its requests, its active-session contribution expires within 60
+seconds. Replacing or restarting the Nginx process resets the counters. On
+the first rollout, sessions already held by the previous configuration
+contribute to completed-request accounting after they close.
+
 The host must support the requested process limit through `fs.nr_open` and have
 sufficient system-wide file capacity through `fs.file-max`. BlitzeCDN does not
 replace these with fixed values that could lower a host's existing capacity.

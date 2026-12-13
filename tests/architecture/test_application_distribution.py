@@ -81,7 +81,15 @@ def test_every_declared_role_and_nginx_fragment_is_owned_by_the_application():
     registry = BUILTIN_REGISTRY
     owners = set()
     for contribution in registry.ansible_contributions():
-        assert contribution.roles_path.is_relative_to(SOURCE)
+        path = contribution.roles_path
+        if path is None:
+            assert not (
+                contribution.edge_roles
+                or contribution.host_roles
+                or contribution.teardown_roles
+            )
+            continue
+        assert path.is_relative_to(SOURCE)
         for role in (
             *contribution.edge_roles,
             *contribution.host_roles,
@@ -89,7 +97,7 @@ def test_every_declared_role_and_nginx_fragment_is_owned_by_the_application():
         ):
             assert role not in owners, f"duplicate role: {role}"
             owners.add(role)
-            assert (contribution.roles_path / role / "tasks/main.yml").is_file()
+            assert (path / role / "tasks/main.yml").is_file()
     assert owners
     resources = resolve_nginx_resources(registry.nginx_contributions())
     assert all(
