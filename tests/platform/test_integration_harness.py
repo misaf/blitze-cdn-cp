@@ -239,6 +239,8 @@ def test_the_harness_release_renders_and_is_content_addressed(tmp_path):
         "nginx/sites-enabled/ws-disabled-test.conf",
         "nginx/sites-enabled/ws-direct-test.conf",
         "nginx/sites-enabled/ws-hop-test.conf",
+        "nginx/sites-enabled/ws-pool-direct-test.conf",
+        "nginx/sites-enabled/ws-pool-hop-test.conf",
         "nginx/sites-enabled/ws-strict-direct-test.conf",
         "nginx/sites-enabled/ws-strict-hop-test.conf",
     }
@@ -248,10 +250,12 @@ def test_the_harness_release_renders_and_is_content_addressed(tmp_path):
     commands = _commands()
     http_origin = re.search(r"python -m http\.server (\d+)", commands)
     websocket_origin = re.search(r"python /probe\.py origin --port (\d+)", commands)
-    assert http_origin and websocket_origin, "the harness needs both origins"
+    websocket_pool = re.search(r"python /probe\.py pool-origin --port (\d+)", commands)
+    assert http_origin and websocket_origin and websocket_pool
     ports = {
         "blitzecdn-http3-origin": http_origin[1],
         "blitzecdn-websocket-origin": websocket_origin[1],
+        "blitzecdn-websocket-pool": websocket_pool[1],
     }
     shared = bundle.files["nginx/conf.d/blitzecdn-http.conf"].decode()
     for site in released["blitzecdn_nginx_sites"]:

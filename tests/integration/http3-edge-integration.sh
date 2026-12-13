@@ -42,6 +42,8 @@ network="blitzecdn-http3-${suffix}"
 edge="blitzecdn-http3-edge-${suffix}"
 origin="blitzecdn-http3-origin-${suffix}"
 websocket_origin="blitzecdn-websocket-origin-${suffix}"
+websocket_pool_a="blitzecdn-websocket-pool-a-${suffix}"
+websocket_pool_b="blitzecdn-websocket-pool-b-${suffix}"
 workdir=$(mktemp -d)
 
 cleanup() {
@@ -50,11 +52,13 @@ cleanup() {
   # the origins', from a failed run before they go; CI keeps them as an
   # artifact.
   if [[ ${status} != 0 && -n ${DIAGNOSTICS_DIR:-} ]]; then
-    bash "${project_dir}/scripts/collect-diagnostics.sh" "${DIAGNOSTICS_DIR}" "${edge}" "${origin}" "${websocket_origin}"
+    bash "${project_dir}/scripts/collect-diagnostics.sh" "${DIAGNOSTICS_DIR}" \
+      "${edge}" "${origin}" "${websocket_origin}" "${websocket_pool_a}" "${websocket_pool_b}"
   fi
   # `-v`: the edge host's anonymous volumes go with it. They hold a whole
   # container engine's images, and a runner that keeps them keeps gigabytes.
-  docker rm -f -v "${edge}" "${origin}" "${websocket_origin}" >/dev/null 2>&1 || true
+  docker rm -f -v "${edge}" "${origin}" "${websocket_origin}" \
+    "${websocket_pool_a}" "${websocket_pool_b}" >/dev/null 2>&1 || true
   docker network rm "${network}" >/dev/null 2>&1 || true
   rm -rf -- "${workdir}"
 }
@@ -220,7 +224,7 @@ docker run -d --name "${origin}" --network "${network}" \
   sh -c 'mkdir -p /srv && head -c 8192 /dev/zero | tr "\0" x > /srv/index.html && exec python -m http.server 80 -d /srv' \
   >/dev/null
 
-say "Starting the WebSocket echo origin"
+say "Starting the WebSocket echo origin and two pooled origins"
 # Share the pure Python part of the checkout's locked WebSocket library with
 # the Linux fixture. This also works when uv synced on macOS, with no second
 # dependency install inside Docker.
@@ -236,6 +240,28 @@ docker run -d --name "${websocket_origin}" --network "${network}" \
   --mount "type=bind,source=${project_dir}/tests/integration/websocket_probe.py,target=/probe.py,readonly" \
   -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine \
   python /probe.py origin --port 80 --tls-dir /harness/origin-tls >/dev/null
+
+for member in a b; do
+  docker run -d --name "blitzecdn-websocket-pool-${member}-${suffix}" --network "${network}" \
+    --network-alias blitzecdn-websocket-pool \
+    --mount "type=bind,source=${workdir},target=/harness,readonly" \
+    --mount "type=bind,source=${project_dir}/tests/integration/websocket_probe.py,target=/probe.py,readonly" \
+    -e PYTHONPATH=/harness/websocket-deps python:3.14-alpine \
+    python /probe.py pool-origin --port 80 "${member}" >/dev/null
+done
+
+wait_for_pool_listener() {
+  local container=$1 member=$2 expected=$3 ready_count
+  for _ in $(seq 40); do
+    ready_count=$(docker logs "${container}" 2>&1 | grep -cFx "Pool ${member} listening" || true)
+    [[ ${ready_count} == "${expected}" ]] && return
+    sleep 0.25
+  done
+  fail "WebSocket pool member ${member} did not start listening"
+}
+
+wait_for_pool_listener "${websocket_pool_a}" a 1
+wait_for_pool_listener "${websocket_pool_b}" b 1
 
 say "Starting a clean Ubuntu 26.04 edge host"
 # Anonymous volumes for /var/lib/docker and /var/lib/containerd: the nested
@@ -272,7 +298,7 @@ in_edge 'ansible-galaxy collection install -r /workspace/src/blitzecdn/assets/an
 # Placed by hand under the capability data directory, since this runner has no
 # MaxMind credentials; that is also the air-gapped path.
 in_edge "install -d -m 0755 ${GEOIP_DIR} && curl -fsSL --proto '=https' --tlsv1.2 'https://raw.githubusercontent.com/maxmind/MaxMind-DB/${MMDB_COMMIT}/test-data/GeoIP2-Country-Test.mmdb' -o ${GEOIP_DB} && echo '${MMDB_SHA256}  ${GEOIP_DB}' | sha256sum -c -"
-in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-direct-alias.test,DNS:ws-hop.test,DNS:ws-strict-direct.test,DNS:ws-strict-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
+in_edge "install -d -m 0700 /etc/blitzecdn/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=site-one.test' -addext 'subjectAltName=DNS:site-one.test,DNS:site-two.test,DNS:ws-direct.test,DNS:ws-direct-alias.test,DNS:ws-hop.test,DNS:ws-strict-direct.test,DNS:ws-strict-hop.test,DNS:ws-pool-direct.test,DNS:ws-pool-hop.test' -keyout /etc/blitzecdn/tls/integration.key -out /etc/blitzecdn/tls/integration.pem >/dev/null 2>&1 && chmod 0600 /etc/blitzecdn/tls/integration.key"
 docker cp "${edge}:/etc/blitzecdn/tls/integration.pem" "${workdir}/websocket-edge.pem"
 in_edge "openssl rand -base64 48 > /run/blitzecdn-under-attack-secret && chmod 0600 /run/blitzecdn-under-attack-secret"
 
@@ -513,6 +539,41 @@ docker exec "${websocket_origin}" python /probe.py limits "${edge_ip}" /harness/
 in_edge 'grep -F "blitzecdn_ws_site" /var/log/nginx/domains/ws-direct.test.error.log | grep -qF "/capacity/site-limit"'
 in_edge 'grep -F "blitzecdn_ws_edge" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/edge-limit"'
 in_edge 'grep -F "blitzecdn_ws_handshake" /var/log/nginx/domains/ws-hop.test.error.log | grep -qF "/capacity/handshake-rate"'
+
+say "WebSocket reconnections survive origin loss on both proxy routes"
+exercise_websocket_failover() {
+  local route=$1 error_log=$2 log="${workdir}/websocket-failover-$1.log"
+  local probe_pid failed_path=''
+  docker exec "${websocket_origin}" python /probe.py failover "${edge_ip}" \
+    /harness/websocket-edge.pem "${route}" >"${log}" 2>&1 &
+  probe_pid=$!
+  for _ in $(seq 40); do
+    failed_path=$(sed -n 's/^Pool sessions ready //p' "${log}")
+    [[ -n ${failed_path} ]] && break
+    kill -0 "${probe_pid}" 2>/dev/null || break
+    sleep 0.25
+  done
+  if [[ -z ${failed_path} ]]; then
+    cat "${log}"
+    fail "the ${route} WebSocket probe did not connect to both origins"
+  fi
+  docker kill --signal USR1 "${websocket_pool_a}" >/dev/null
+  if ! wait "${probe_pid}"; then
+    cat "${log}"
+    fail "the ${route} WebSocket reconnection probe failed"
+  fi
+  # A reconnect must reach the survivor even when the handshake first tries
+  # the dead address. The internal hop's errors are in the shared error log.
+  in_edge "grep -F '/failover/${route}/reconnect-' ${error_log} | grep -qF 'Connection refused'" ||
+    fail "the ${route} probe did not exercise a refused upstream handshake"
+  if docker logs "${websocket_pool_b}" 2>&1 | grep -Fx "Accepted ${failed_path}"; then
+    fail "the failed session's handshake was replayed on the surviving origin"
+  fi
+}
+exercise_websocket_failover direct /var/log/nginx/domains/ws-pool-direct.test.error.log
+docker kill --signal USR2 "${websocket_pool_a}" >/dev/null
+wait_for_pool_listener "${websocket_pool_a}" a 2
+exercise_websocket_failover hop /var/log/nginx/error.log
 
 # --------------------------------------------------------------------------
 # Path-rule redirects
