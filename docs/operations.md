@@ -688,6 +688,11 @@ is recorded. String fields use Nginx JSON escaping; unavailable upstream values 
 was not consulted. Error logs retain Nginx's native
 text format.
 
+`websocket` is a JSON boolean identifying a successful WebSocket upgrade.
+`websocket_upstream_bytes` is the integer number of bytes Nginx sent to the
+successful first upstream, or `null` when unavailable or for ordinary HTTP.
+See [WebSocket usage](traffic-accounting.md#websocket-usage) for scope and timing.
+
 The visitor bandwidth counter sums `bytes_sent`: bytes Nginx reports
 sending to the client, including response headers. `body_bytes_sent` excludes
 response headers. These are application traffic measurements, not interface

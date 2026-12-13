@@ -39,6 +39,50 @@ def buckets(result):
     return [bucket for batch in result["batches"] for bucket in batch["buckets"]]
 
 
+def test_websocket_usage_survives_retries_and_aggregates_by_hostname(
+    settings, tmp_path, collector, record
+):
+    stream = tmp_path / f"{SITE}.access.log"
+    stream.write_bytes(
+        record(status=101, websocket=True, websocket_upstream_bytes=400)
+        + record(status=101)  # Legacy log with no protocol marker.
+        + record(status=403, websocket=False, websocket_upstream_bytes=None)
+        + record(status=200, websocket=False, websocket_upstream_bytes=None)
+    )
+    old_edge = CollectedUsage.model_validate(collect(collector, tmp_path))
+    repository = Stores(settings.database_path)
+    try:
+        repository.traffic.apply("edge-a", old_edge)
+        repository.traffic.apply("edge-a", old_edge)
+        # A second stream on the same edge updates the existing hourly row.
+        stream.write_bytes(
+            record(status=101, websocket=True, websocket_upstream_bytes=900)
+        )
+        current_edge = CollectedUsage.model_validate(collect(collector, tmp_path))
+        repository.traffic.apply("edge-a", current_edge)
+        repository.traffic.apply("edge-b", current_edge)
+        query_page = UsageQuery(start=DAY, end=DAY + timedelta(days=1), hostname=SITE)
+        first, second = repository.traffic.usage(query_page).items
+        assert (
+            first.requests,
+            first.websocket_sessions,
+            second.websocket_sessions,
+        ) == (5, 2, 1)
+        assert (first.websocket_upstream_bytes, first.websocket_downstream_bytes) == (
+            1300,
+            240,
+        )
+        [day] = repository.traffic.site_buckets(query(granularity="day")).items
+        assert day.requests == 6
+        assert (
+            day.websocket_sessions,
+            day.websocket_upstream_bytes,
+            day.websocket_downstream_bytes,
+        ) == (3, 2200, 360)
+    finally:
+        repository.close()
+
+
 def test_collector_counts_status_classes_and_busiest_paths_without_queries(
     tmp_path, collector, record
 ):

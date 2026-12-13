@@ -111,7 +111,7 @@ async def session(
         assert ("permessage-deflate" in extension) == (compression == "deflate")
         async with asyncio.timeout(TIMEOUT):
             assert await connection.recv() == path
-            for message in ("visitor → origin → visitor", bytes(range(256))):
+            for message in ("visitor → origin → visitor", bytes(range(256)) * 32):
                 await connection.send(message)
                 assert await connection.recv() == message
             pong = await connection.ping(b"ping")
@@ -165,7 +165,9 @@ async def probe(address: str, certificate: str) -> None:
     path = "/socket/custom?channel=probe"
     await session(f"ws://127.0.0.1{path}", path)
     await session(f"ws://ws-direct.test{path}", path, address=address)
-    await session(f"wss://ws-direct.test{path}", path, address=address, tls=tls)
+    await session(
+        f"wss://ws-direct.test{path}", path, address=address, tls=tls, compression=None
+    )
 
     host = "ws-hop.test"
     await asyncio.to_thread(cached_http, address, host, path, "MISS")

@@ -24,6 +24,9 @@ class TrafficHourRow(Base):
     requests: Mapped[int] = mapped_column()
     bytes_sent: Mapped[int] = mapped_column()
     body_bytes_sent: Mapped[int] = mapped_column()
+    websocket_sessions: Mapped[int] = mapped_column(server_default="0")
+    websocket_upstream_bytes: Mapped[int] = mapped_column(server_default="0")
+    websocket_downstream_bytes: Mapped[int] = mapped_column(server_default="0")
     #: Requests by response status class; hours collected before status
     #: classes were counted hold zero in all five.
     status_1xx: Mapped[int] = mapped_column(server_default="0")

@@ -593,6 +593,9 @@ blitzecdn	schema	SiteBucket.hits	integer required
 blitzecdn	schema	SiteBucket.requests	integer required
 blitzecdn	schema	SiteBucket.start	string required
 blitzecdn	schema	SiteBucket.status	object required
+blitzecdn	schema	SiteBucket.websocket_downstream_bytes	integer required
+blitzecdn	schema	SiteBucket.websocket_sessions	integer required
+blitzecdn	schema	SiteBucket.websocket_upstream_bytes	integer required
 blitzecdn	schema	SiteFirewall.allow_sources	array[string] optional
 blitzecdn	schema	SiteFirewall.allowed_countries	array[string] optional
 blitzecdn	schema	SiteFirewall.allowed_methods	array[string] optional
@@ -624,6 +627,9 @@ blitzecdn	schema	TrafficUsage.hostname	string required
 blitzecdn	schema	TrafficUsage.hour	string required
 blitzecdn	schema	TrafficUsage.requests	integer required
 blitzecdn	schema	TrafficUsage.status	object required
+blitzecdn	schema	TrafficUsage.websocket_downstream_bytes	integer required
+blitzecdn	schema	TrafficUsage.websocket_sessions	integer required
+blitzecdn	schema	TrafficUsage.websocket_upstream_bytes	integer required
 blitzecdn	schema	ValidationErrorResponse.detail	array[ValidationIssue] required
 blitzecdn	schema	ValidationIssue.loc	array[string|integer] required
 blitzecdn	schema	ValidationIssue.msg	string required

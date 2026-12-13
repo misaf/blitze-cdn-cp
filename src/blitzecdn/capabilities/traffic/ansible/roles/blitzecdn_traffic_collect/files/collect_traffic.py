@@ -53,6 +53,8 @@ class Record(NamedTuple):
     status: str | None
     #: The request path without query or fragment; None when not a path.
     path: str | None
+    websocket: bool
+    websocket_upstream_bytes: int
 
 
 class CollectionError(ValueError):
@@ -114,14 +116,23 @@ def usage(line: bytes) -> Record:
     outcome = record.get("cache_status")
     if not isinstance(outcome, str) or outcome not in CACHE_OUTCOMES:
         outcome = "NONE"
+    status = record.get("status")
+    websocket = (
+        type(status) is int and status == 101 and record.get("websocket") is True
+    )
+    upstream = record.get("websocket_upstream_bytes")
     return Record(
         host,
         hour,
         cast(int, counters[0]),
         cast(int, counters[1]),
         outcome,
-        status_class(record.get("status")),
+        status_class(status),
         request_path(record.get("request")),
+        websocket,
+        upstream
+        if websocket and type(upstream) is int and 0 <= upstream <= MAX_COUNTER
+        else 0,
     )
 
 
@@ -220,6 +231,9 @@ def add(
             "requests": 0,
             "bytes_sent": 0,
             "body_bytes_sent": 0,
+            "websocket_sessions": 0,
+            "websocket_upstream_bytes": 0,
+            "websocket_downstream_bytes": 0,
             "cache": {},
             "status": {},
         },
@@ -227,6 +241,10 @@ def add(
     bucket["requests"] += 1
     bucket["bytes_sent"] += sent
     bucket["body_bytes_sent"] += item.body_bytes_sent
+    if item.websocket:
+        bucket["websocket_sessions"] += 1
+        bucket["websocket_upstream_bytes"] += item.websocket_upstream_bytes
+        bucket["websocket_downstream_bytes"] += sent
     cache = bucket["cache"].setdefault(item.outcome, {"requests": 0, "bytes_sent": 0})
     cache["requests"] += 1
     cache["bytes_sent"] += sent
@@ -237,7 +255,12 @@ def add(
     # Per-outcome counters are bounded by the bucket's own totals.
     if any(
         bucket[key] > MAX_COUNTER
-        for key in ("requests", "bytes_sent", "body_bytes_sent")
+        for key in (
+            "requests",
+            "bytes_sent",
+            "body_bytes_sent",
+            "websocket_upstream_bytes",
+        )
     ):
         raise CollectionError("hourly traffic counter exceeds the integer range")
 

@@ -56,6 +56,29 @@ def test_a_new_database_is_created_at_the_head_revision(tmp_path):
     )
 
 
+def test_websocket_traffic_upgrade_keeps_stored_usage(tmp_path):
+    path = tmp_path / "control-plane.db"
+    config = _config(path)
+    command.upgrade(config, "0014_deployment_previous_release")
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "INSERT INTO traffic_hours "
+            "(edge, hostname, hour, requests, bytes_sent, body_bytes_sent) "
+            "VALUES ('edge-a', 'example.com', '2026-10-27T00:00:00+00:00', 1, 120, 100)"
+        )
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT requests, bytes_sent, websocket_sessions, "
+            "websocket_upstream_bytes, websocket_downstream_bytes FROM traffic_hours"
+        ).fetchone() == (1, 120, 0, 0, 0)
+    command.downgrade(config, "0014_deployment_previous_release")
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT requests, bytes_sent, body_bytes_sent FROM traffic_hours"
+        ).fetchone() == (1, 120, 100)
+
+
 def test_migrating_an_empty_file_produces_a_usable_database(tmp_path):
     """The baseline migration must construct a usable database from nothing."""
     path = tmp_path / "control-plane.db"
@@ -184,6 +207,7 @@ LATER = (
     ("0013_idempotency_keys", {"idempotency_keys"}),
     # A column on deployments, not a table.
     ("0014_deployment_previous_release", set()),
+    ("0015_websocket_traffic", set()),
 )
 LATER_TABLES = {table for _, tables in LATER for table in tables}
 

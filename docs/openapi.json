@@ -4678,6 +4678,18 @@
             },
             "title": "Status",
             "type": "object"
+          },
+          "websocket_downstream_bytes": {
+            "title": "Websocket Downstream Bytes",
+            "type": "integer"
+          },
+          "websocket_sessions": {
+            "title": "Websocket Sessions",
+            "type": "integer"
+          },
+          "websocket_upstream_bytes": {
+            "title": "Websocket Upstream Bytes",
+            "type": "integer"
           }
         },
         "required": [
@@ -4685,6 +4697,9 @@
           "requests",
           "bytes_sent",
           "body_bytes_sent",
+          "websocket_sessions",
+          "websocket_upstream_bytes",
+          "websocket_downstream_bytes",
           "cache",
           "status",
           "hits",
@@ -5038,6 +5053,18 @@
             },
             "title": "Status",
             "type": "object"
+          },
+          "websocket_downstream_bytes": {
+            "title": "Websocket Downstream Bytes",
+            "type": "integer"
+          },
+          "websocket_sessions": {
+            "title": "Websocket Sessions",
+            "type": "integer"
+          },
+          "websocket_upstream_bytes": {
+            "title": "Websocket Upstream Bytes",
+            "type": "integer"
           }
         },
         "required": [
@@ -5047,6 +5074,9 @@
           "requests",
           "bytes_sent",
           "body_bytes_sent",
+          "websocket_sessions",
+          "websocket_upstream_bytes",
+          "websocket_downstream_bytes",
           "cache",
           "status"
         ],
