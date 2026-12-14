@@ -187,3 +187,38 @@ for that should be scoped as its own issue:
   test path can reach it.
 
 No shared staging service is needed for any of this.
+
+## ACME dependency upgrades
+
+Keep `cryptography<51` until the checks in [issue #445][acme-445] pass.
+ACME 5.10.0 and 5.11.0 both access deprecated DSA types when importing
+`acme.crypto_util` with `cryptography` 51. The original CI run also shows a
+DSA warning from Ansible's SSH agent. Keep pytest's warning policy enabled
+when testing either dependency. [Failed upgrade CI run][acme-failed-ci]
+
+On a candidate branch, update the ACME and `cryptography` bounds to select the
+released versions under test and refresh `uv.lock` with
+`uv lock --upgrade-package acme --upgrade-package cryptography`. Run
+`just lock-check`, `uv run --locked python -W error -c 'import acme.crypto_util'`,
+`just test` and `just audit`. Run CI for the candidate too. The lifecycle
+install job issues and renews a certificate against Pebble.
+
+After those checks pass, deploy the same locked candidate to a disposable
+controller and edge with fresh state. Use an HTTP-01 test hostname you control
+that resolves publicly to the staging edge on port 80. Set
+`acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"`
+in the controller config before the first order and supply a test account email.
+Use a staging-only zone and a staging root bundle scoped to the certificate
+verification command. [Let's Encrypt staging environment][acme-staging]
+
+Run `blitzecdn cert preflight SITE` and `blitzecdn cert request SITE`. Enable
+TLS for the test zone, deploy, and verify that the edge serves a staging
+certificate for the hostname. Run
+`blitzecdn cert renew --force --site SITE --deploy --json`, then verify that the
+edge serves a different leaf serial and that the hostname and staging chain
+still validate. Record the candidate versions, test results and both serials
+in the upgrade PR before raising the cap.
+
+[acme-445]: https://github.com/misaf/blitze-cdn-cp/issues/445
+[acme-failed-ci]: https://github.com/misaf/blitze-cdn-cp/actions/runs/48927668774/job/150482009297
+[acme-staging]: https://letsencrypt.org/docs/staging-environment/

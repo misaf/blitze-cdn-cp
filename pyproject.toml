@@ -12,6 +12,8 @@ requires-python = ">=3.15.2"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
+  # See docs/testing.md#acme-dependency-upgrades and issue #445. ACME
+  # 5.11.0 still accesses DSA types at import time, which warns on 51.
   "cryptography>=45,<51",
   # CAA lookups for certificate preflight. The stdlib resolver only answers
   # A/AAAA, and a CAA record that forbids our CA is otherwise invisible until
