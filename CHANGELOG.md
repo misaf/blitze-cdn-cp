@@ -10,7 +10,14 @@ and refuses to run while it is empty. Numbers in parentheses are pull requests.
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-14
+
 ### Added
+
+- Expose edge-local WebSocket active-session and handshake metrics, and add an
+  isolated staging capacity benchmark. (#452, #453)
+
+- Share a WebSocket connection budget across sites in each DNS zone on an edge. (#451)
 
 - Report completed WebSocket sessions and upstream and downstream bytes in
   hourly traffic usage and site analytics.
@@ -25,6 +32,11 @@ and refuses to run while it is empty. Numbers in parentheses are pull requests.
 
 - Give retiring edge workers up to 20 seconds to finish active connections,
   including WebSockets, during configuration reloads and graceful shutdowns.
+
+### Fixed
+
+- Verify upstream TLS on both WebSocket routes in Full Strict mode and cover
+  origin affinity and failover. (#446, #450)
 
 ## [7.0.1] - 2026-11-14
 
@@ -754,7 +766,8 @@ First tagged release. There is no 1.0.0: the version went from the untagged
 
 - SSH between the control plane and edges is public-key only.
 
-[Unreleased]: https://github.com/misaf/blitze-cdn-cp/compare/v7.0.1...HEAD
+[Unreleased]: https://github.com/misaf/blitze-cdn-cp/compare/v7.1.0...HEAD
+[7.1.0]: https://github.com/misaf/blitze-cdn-cp/compare/v7.0.1...v7.1.0
 [7.0.1]: https://github.com/misaf/blitze-cdn-cp/compare/v7.0.0...v7.0.1
 [7.0.0]: https://github.com/misaf/blitze-cdn-cp/compare/v6.1.0...v7.0.0
 [6.1.0]: https://github.com/misaf/blitze-cdn-cp/compare/v6.0.1...v6.1.0
