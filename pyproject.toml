@@ -12,13 +12,13 @@ requires-python = ">=3.15.2"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-  "cryptography>=45,<51",
+  "cryptography>=45,<52",
   # CAA lookups for certificate preflight. The stdlib resolver only answers
   # A/AAAA, and a CAA record that forbids our CA is otherwise invisible until
   # the CA refuses the order.
   "dnspython>=2.7,<3",
   "fastapi[opentelemetry]>=0.162,<1",
-  "fastapi-pagination>=0.16,<0.17",
+  "fastapi-pagination>=0.16,<0.18",
   "pydantic>=2.13.4,<3",
   "PyYAML>=6.0.2,<7",
   "python-multipart>=0.0.20,<1",
@@ -89,7 +89,7 @@ dev = [
   # install.sh runs as root and can stop services, so it is linted like the
   # Python. The wheel bundles the real ShellCheck binary, which keeps it a venv
   # tool alongside ruff and mypy instead of a machine-level install.
-  "shellcheck-py>=0.10,<0.12",
+  "shellcheck-py>=0.10,<0.13",
   "types-PyYAML>=6.0.12,<7",
   "yamllint>=1.37,<2",
   # Checks the import-direction contracts in `.importlinter` (`just lint`).
